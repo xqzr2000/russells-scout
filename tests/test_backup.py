@@ -105,7 +105,7 @@ def some_data():
     yield
     with db.connect("migrate", autocommit=True) as c:
         c.execute(
-            "TRUNCATE posting_events, run_source_results, postings, employers, scout_runs,"
+            "TRUNCATE labels, posting_events, run_source_results, postings, employers, scout_runs,"
             " sources RESTART IDENTITY"
         )
 

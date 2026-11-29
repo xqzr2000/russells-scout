@@ -279,7 +279,9 @@ def test_backup_and_sync_health(tmp_path):
 needs_db = pytest.mark.skipif(
     os.environ.get("SCOUT_TEST_DB") != "1", reason="set SCOUT_TEST_DB=1 to run database tests"
 )
-TABLES = "posting_events, run_source_results, postings, employers, scout_runs, sources, digests"
+TABLES = (
+    "labels, posting_events, run_source_results, postings, employers, scout_runs, sources, digests"
+)
 
 
 @pytest.fixture
