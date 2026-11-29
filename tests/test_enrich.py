@@ -399,7 +399,8 @@ def test_a_throttling_platform_is_not_tried_again_in_the_same_run(conn, monkeypa
     out = capsys.readouterr().out
     assert "not tried, the platform is throttling (HTTP 429): 1 (workday:northwind/External)" in out
 
-    # Next run: northwind (no failures) goes first, the two that failed after it.
+    # Next run (a day later, past the cool-down): northwind goes first, then the others.
+    conn.execute("UPDATE scout_runs SET started_at = started_at - interval '21 hours'")
     tried.clear()
     run(conn)
     assert [t for t in tried if t.startswith("workday:")][:2] == [
@@ -431,6 +432,8 @@ def test_boards_take_turns_when_runs_stop_early(conn, monkeypatch):
     tried = fake_workday(monkeypatch, answers)
     order = []
     for _ in range(4):
+        # A day apart: with every board throttled, the cool-down would skip the next run.
+        conn.execute("UPDATE scout_runs SET started_at = started_at - interval '21 hours'")
         tried.clear()
         run(conn)
         order.append([t.split(":", 1)[1] for t in tried if t.startswith("workday:")])
@@ -439,6 +442,57 @@ def test_boards_take_turns_when_runs_stop_early(conn, monkeypatch):
     for before, now in zip(order, order[1:]):
         (left,) = boards - set(before)
         assert now[0] == left  # the board a run left out goes first in the next one
+
+
+@needs_db
+def test_a_platform_refusing_everything_is_tried_once_a_day(conn, monkeypatch):
+    # 11-20 to 11-28: every Workday request got a 429, even at one or two boards a run.
+    sweep_save(conn, WORKBC + WORKDAY_JOBS)
+    answers = dict.fromkeys(["contoso/Jobs", "fabrikam/Careers", "northwind/External"], THROTTLED)
+    tried = fake_workday(monkeypatch, answers)
+    run(conn)  # two boards, both 429: the breaker trips
+
+    def workday_tried():
+        tried.clear()
+        s = run(conn)
+        return [t for t in tried if t.startswith("workday:")], s
+
+    workday, s = workday_tried()  # the evening run: cooling down, Workday left alone
+    assert workday == [] and len(s.deferred) == 3
+    assert "greenhouse:contoso" in tried  # other platforms carry on
+    assert one(
+        conn, "SELECT notes FROM scout_runs WHERE kind = 'enrich' ORDER BY id DESC LIMIT 1"
+    ) == (f"{len(s.boards) + 3} job boards, 3 not tried: workday throttling",)
+
+    # The next morning (over COOL_DOWN_HOURS since the last run that tried Workday): a probe.
+    conn.execute("UPDATE scout_runs SET started_at = started_at - interval '21 hours'")
+    answers.update(dict.fromkeys(answers, OK))
+    workday, s = workday_tried()
+    assert len(workday) == 3 and s.deferred == []  # it got through: the cool-down is over
+    workday, _ = workday_tried()
+    assert len(workday) == 3
+
+
+@needs_db
+def test_one_ok_board_means_no_cool_down(conn, monkeypatch):
+    sweep_save(conn, WORKBC + WORKDAY_JOBS)
+    answers = {"contoso/Jobs": THROTTLED, "fabrikam/Careers": OK, "northwind/External": THROTTLED}
+    tried = fake_workday(monkeypatch, answers)
+    run(conn)
+    tried.clear()
+    run(conn)
+    assert len([t for t in tried if t.startswith("workday:")]) == 3
+
+
+@needs_db
+def test_a_board_asked_for_by_name_is_tried_while_cooling(conn, monkeypatch):
+    sweep_save(conn, WORKBC + WORKDAY_JOBS)
+    answers = dict.fromkeys(["contoso/Jobs", "fabrikam/Careers", "northwind/External"], THROTTLED)
+    tried = fake_workday(monkeypatch, answers)
+    run(conn)
+    tried.clear()
+    run(conn, only=["workday:northwind/External"])
+    assert tried == ["workday:northwind/External"]
 
 
 @needs_db
