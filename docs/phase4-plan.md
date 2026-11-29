@@ -58,6 +58,19 @@ Scouting still uses zero tokens, and paid tools stay deferred (decided 2026-11-2
   `SearchInField` (e.g. all fields). If it does, add 3–5 skill phrases ("machine learning",
   "Python SQL", "statistical modelling") searched that way.
 
+*4.1 checked on the box, 2026-11-29:*
+- **The 10 main terms** took 11 requests.
+- **The 16 explore terms** took 16 requests and found 66 postings that no main term found (63 in
+  Metro Vancouver or remote). Analytics found 30 of them, applied scientist 9, and statistician,
+  research scientist, NLP, quantitative researcher and data architect 3–4 each.
+- **Five explore terms found nothing** and were dropped: BI developer, BI analyst, computer
+  vision, deep learning and insights analyst. That leaves 11 explore terms and about 22 requests,
+  twice the main terms, which is the §2 limit.
+- **WorkBC accepts `SearchInField: "all"`.** It searches descriptions too: data scientist went
+  from 16 postings to 205, and machine learning from 18 to 314. That's far too broad for the
+  timed sweeps (5–7 pages per term, mostly jobs that only mention the words). It stays a dry-run
+  option, to revisit only if the labels show the title search missing many jobs.
+
 **4.2 Labelling.**
 - Migration 0007: a `labels` table (posting, `yes` / `maybe` / `no`, when, optional note),
   written by the ingest role.
