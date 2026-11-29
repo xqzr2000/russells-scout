@@ -14,6 +14,10 @@ yet:
 At each posting, type y, m or n (optionally followed by a note: `n hardware, not data`),
 s to skip it for now, u to undo the last label, or q to stop. Labelling can be spread over
 several sittings; `--stats` shows how far you are.
+
+The same job is often saved twice: from WorkBC, and again from the employer's job board.
+Those share a `dup_group_id`, and a label is copied to the other postings of its group
+(note "same job as #id"), so each job is asked once. Undo removes the copies too.
 """
 
 from __future__ import annotations
@@ -28,6 +32,7 @@ GROUPS = {1: "strong", 2: "possible", 3: "explore", 4: "removed"}
 ANSWERS = {"y": "yes", "m": "maybe", "n": "no"}
 REMOVED_DAYS = 30
 NOTE_MAX = 500
+COPY_NOTE = "same job as #"
 
 _GROUP_SQL = f"""
 CASE
@@ -44,7 +49,7 @@ QUEUE_SQL = f"""
 SELECT * FROM (
   SELECT p.id, {_GROUP_SQL} AS grp, p.title, COALESCE(e.name, p.employer_name) AS employer,
          p.city, p.area, p.workplace, p.matched_terms, p.jump_url, p.description,
-         p.trust_score, p.found_via, p.first_seen_at
+         p.trust_score, p.found_via, p.first_seen_at, p.dup_group_id
   FROM postings p
   LEFT JOIN employers e ON e.id = p.employer_id
   LEFT JOIN labels l ON l.posting_id = p.id
@@ -55,9 +60,17 @@ ORDER BY grp, first_seen_at DESC, id DESC
 """
 
 STATS_SQL = f"""
-SELECT {_GROUP_SQL} AS grp, l.label
+SELECT {_GROUP_SQL} AS grp, l.label, coalesce(l.note LIKE '{COPY_NOTE}%%', false) AS copy
 FROM postings p
 LEFT JOIN labels l ON l.posting_id = p.id
+"""
+
+COPY_SQL = """
+INSERT INTO labels (posting_id, label, note)
+SELECT p.id, %(label)s, %(note)s FROM postings p
+WHERE p.dup_group_id = %(group)s AND p.id <> %(id)s
+ON CONFLICT (posting_id) DO NOTHING
+RETURNING posting_id
 """
 
 
@@ -101,17 +114,21 @@ def label(
     rows = conn.execute(QUEUE_SQL, {"explore": list(cfg.explore_terms)}).fetchall()
     cols = [
         "id", "grp", "title", "employer", "city", "area", "workplace", "matched_terms",
-        "jump_url", "description", "trust_score", "found_via", "first_seen_at",
+        "jump_url", "description", "trust_score", "found_via", "first_seen_at", "dup_group_id",
     ]  # fmt: skip
     queue = [dict(zip(cols, r, strict=True)) for r in rows]
     if limit:
         queue = queue[:limit]
     done: Counter = Counter()
-    history: list[int] = []
+    history: list[tuple[int, list[int]]] = []  # queue index, copies made
+    labelled: set[int] = set()  # this sitting, copies included
     out(f"{len(queue)} posting(s) to label. y / m / n [note], s skip, u undo, q quit.")
     i = 0
     while i < len(queue):
         row = queue[i]
+        if row["id"] in labelled:  # a copy of a job labelled earlier in this sitting
+            i += 1
+            continue
         _show(row, i + 1, len(queue), out)
         try:
             answer, note = parse_answer(ask("  > "))
@@ -126,9 +143,13 @@ def label(
             if not history:
                 out("  nothing to undo")
                 continue
-            last = history.pop()
-            conn.execute("DELETE FROM labels WHERE posting_id = %s", (queue[last]["id"],))
-            out(f"  undone: #{queue[last]['id']}")
+            last, copies = history.pop()
+            ids = [queue[last]["id"], *copies]
+            conn.execute("DELETE FROM labels WHERE posting_id = ANY(%s)", (ids,))
+            labelled.difference_update(ids)
+            out(
+                f"  undone: #{queue[last]['id']}" + (f" (and {len(copies)} copy)" if copies else "")
+            )
             i = last
             continue
         if answer not in ANSWERS.values():
@@ -140,8 +161,25 @@ def label(
             " SET label = EXCLUDED.label, note = EXCLUDED.note, labelled_at = now()",
             (row["id"], answer, note),
         )
+        copies: list[int] = []
+        if row["dup_group_id"] is not None:
+            copies = [
+                r[0]
+                for r in conn.execute(
+                    COPY_SQL,
+                    {
+                        "label": answer,
+                        "note": f"{COPY_NOTE}{row['id']}",
+                        "group": row["dup_group_id"],
+                        "id": row["id"],
+                    },
+                )  # fmt: skip
+            ]
+            if copies:
+                out(f"  also for the same job: {', '.join(f'#{c}' for c in copies)}")
         done[answer] += 1
-        history.append(i)
+        labelled.update([row["id"], *copies])
+        history.append((i, copies))
         i += 1
     out("")
     out("this sitting: " + (", ".join(f"{k} {v}" for k, v in done.items()) or "nothing"))
@@ -151,8 +189,12 @@ def label(
 def stats(conn, cfg: config.SearchConfig, out=print) -> dict:
     rows = conn.execute(STATS_SQL, {"explore": list(cfg.explore_terms)}).fetchall()
     table: dict[str, Counter] = {}
-    for grp, lab in rows:
+    copies = 0
+    for grp, lab, copy in rows:
         if grp is None:
+            continue
+        if copy:
+            copies += 1
             continue
         table.setdefault(GROUPS[grp], Counter())[lab or "unlabelled"] += 1
     out(f"  {'group':10} {'yes':>5} {'maybe':>6} {'no':>5} {'to do':>6}")
@@ -162,7 +204,8 @@ def stats(conn, cfg: config.SearchConfig, out=print) -> dict:
         total.update(c)
         out(f"  {name:10} {c['yes']:>5} {c['maybe']:>6} {c['no']:>5} {c['unlabelled']:>6}")
     labelled = total["yes"] + total["maybe"] + total["no"]
-    out(f"  labelled: {labelled} (target 150, at least 30 from explore)")
+    extra = f"; plus {copies} copies of the same jobs" if copies else ""
+    out(f"  labelled: {labelled} (target 150, at least 30 from explore){extra}")
     return table
 
 
