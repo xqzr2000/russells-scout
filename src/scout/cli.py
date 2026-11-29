@@ -12,6 +12,8 @@
                       --dry-run) re-runs the rules on a saved sweep, offline. After
                       saving, the job boards are read too (--no-enrich to skip).
   scout status        What's in the database: counts, recent runs, problems, newest jobs.
+  scout label [--stats] [--limit N]
+                      Mark postings yes / maybe / no, one at a time (Phase 4 labels).
   scout enrich [--dry-run] [--board ATS:BOARD ...]
                       Read the Ashby, Greenhouse, Lever and Workday boards of saved
                       postings: details for those postings, plus matching jobs only on
@@ -128,6 +130,10 @@ def main(argv: list[str] | None = None) -> int:
         "--dry-run", action="store_true", help="print it; write and record nothing"
     )
 
+    p_label = sub.add_parser("label", help="mark postings yes / maybe / no (Phase 4)")
+    p_label.add_argument("--stats", action="store_true", help="only show how far you are")
+    p_label.add_argument("--limit", type=int, metavar="N", help="at most N postings this time")
+
     p_enrich = sub.add_parser("enrich", help="read Ashby, Greenhouse, Lever and Workday boards")
     p_enrich.add_argument("--dry-run", action="store_true", help="report only; write nothing")
     p_enrich.add_argument(
@@ -155,6 +161,10 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.command == "enrich":
         return run_enrich(args.dry_run, args.boards)
+    if args.command == "label":
+        from scout import label
+
+        return label.run(show_stats=args.stats, limit=args.limit)
     if args.command == "status":
         from scout import status
 

@@ -1,0 +1,144 @@
+"""Tests for `scout label` (Phase 4, task 4.2). Database tests run with SCOUT_TEST_DB=1 and are
+rolled back. Postings are made up, from the synthetic WorkBC fixture."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+from scout import config, db, label, store
+from scout.pipeline.record import build
+from scout.sources import workbc
+
+REPO = Path(__file__).resolve().parents[1]
+CFG = config.load(REPO / "config" / "search.json")
+TEMPLATE = json.loads(
+    (Path(__file__).parent / "fixtures" / "workbc" / "page_mixed.json").read_text()
+)["result"][0]
+
+
+def job(n, title, city="Vancouver"):
+    url = f"https://jobs.ashbyhq.com/northwind/00000000-0000-0000-0000-{n:012d}"
+    return {**TEMPLATE, "JobId": f"cmlabel{n:04d}", "Title": title, "City": city,
+            "ExternalSource": {"Source": [{"Source": "jobs.ashbyhq.com", "Url": url}]}}  # fmt: skip
+
+
+JOBS = {
+    "data scientist": [
+        job(1, "Data Scientist"),  # strong
+        job(2, "Scientist, Data Platform"),  # possible: the words, not the phrase
+        job(3, "Data Scientist", city="Kelowna"),  # outside the area: never asked
+        job(4, "Senior Data Scientist"),  # strong, then closed: removed
+    ],
+    "statistician": [job(5, "Statistician II")],  # explore only
+}
+
+
+def test_parse_answer():
+    assert label.parse_answer("n  hardware, not data ") == ("no", "hardware, not data")
+    assert label.parse_answer("Y") == ("yes", None)
+    assert label.parse_answer("m x" + "y" * 600)[1] == "x" + "y" * (label.NOTE_MAX - 1)
+    assert label.parse_answer("q") == ("q", None)
+    assert label.parse_answer("  ") == ("", None)
+
+
+needs_db = pytest.mark.skipif(
+    os.environ.get("SCOUT_TEST_DB") != "1", reason="set SCOUT_TEST_DB=1 to run database tests"
+)
+
+
+@pytest.fixture
+def conn():
+    db.migrate(out=lambda _line: None)
+    with db.connect("ingest", autocommit=True) as c, c.transaction(force_rollback=True):
+
+        def post(url, body):
+            found = JOBS.get(body["Keyword"], [])
+            return json.dumps({"result": found, "count": len(found)}).encode()
+
+        result = workbc.sweep(list(JOBS), page_size=50, max_pages=1, delay=0.5, post=post,
+                              sleep=lambda s: None)  # fmt: skip
+        records = [build(j, result.matched_terms[i], CFG) for i, j in result.jobs.items()]
+        store.save_sweep(c, result, records, CFG, all_terms=False)
+        c.execute("UPDATE postings SET status = 'removed' WHERE title = 'Senior Data Scientist'")
+        c.execute(
+            "UPDATE postings SET description = 'Build models in Python.'"
+            " WHERE title = 'Statistician II'"
+        )
+        yield c
+
+
+def answers(*items):
+    it = iter(items)
+
+    def ask(_prompt):
+        try:
+            return next(it)
+        except StopIteration:
+            raise EOFError from None
+
+    return ask
+
+
+def labels(conn):
+    rows = conn.execute(
+        "SELECT p.title, l.label, l.note FROM labels l JOIN postings p ON p.id = l.posting_id"
+        " ORDER BY p.title"
+    ).fetchall()
+    return [tuple(r) for r in rows]
+
+
+@needs_db
+def test_queue_order_and_labels(conn):
+    lines: list[str] = []
+    done = label.label(conn, CFG, ask=answers("y", "n not a data role", "m"), out=lines.append)
+    text = "\n".join(lines)
+    assert "4 posting(s) to label" in text  # Kelowna is never asked
+    order = [line.split("  ", 1)[1].strip() for line in lines if line.startswith("  ") and
+             lines[lines.index(line) - 1].startswith("[")]  # fmt: skip
+    assert order == ["Data Scientist", "Scientist, Data Platform", "Statistician II",
+                     "Senior Data Scientist"]  # fmt: skip
+    assert "[3/4] explore" in text and "[4/4] removed" in text
+    assert "Build models in Python." in text  # the description, when there is one
+    assert done == {"yes": 1, "no": 1, "maybe": 1}
+    assert labels(conn) == [
+        ("Data Scientist", "yes", None),
+        ("Scientist, Data Platform", "no", "not a data role"),
+        ("Statistician II", "maybe", None),
+    ]
+    # The next sitting only offers what's left.
+    lines.clear()
+    label.label(conn, CFG, ask=answers("q"), out=lines.append)
+    assert "1 posting(s) to label" in lines[0]
+
+
+@needs_db
+def test_skip_undo_and_bad_input(conn):
+    lines: list[str] = []
+    label.label(conn, CFG, ask=answers("s", "x", "y", "u", "n", "q"), out=lines.append)
+    text = "\n".join(lines)
+    assert "type y, m or n" in text and "undone: #" in text
+    # Skipped the first; labelled the second yes, undid it, then labelled it no.
+    assert labels(conn) == [("Scientist, Data Platform", "no", None)]
+
+
+@needs_db
+def test_stats(conn):
+    label.label(conn, CFG, ask=answers("y", "n"), out=lambda _l: None)
+    lines: list[str] = []
+    table = label.stats(conn, CFG, out=lines.append)
+    assert table["strong"] == {"yes": 1}
+    assert table["possible"] == {"no": 1}
+    assert table["explore"] == {"unlabelled": 1} and table["removed"] == {"unlabelled": 1}
+    assert "labelled: 2 (target 150, at least 30 from explore)" in "\n".join(lines)
+
+
+@needs_db
+def test_limit(conn):
+    lines: list[str] = []
+    label.label(conn, CFG, ask=answers("y", "y"), out=lines.append, limit=1)
+    assert "1 posting(s) to label" in lines[0]
+    assert len(labels(conn)) == 1
