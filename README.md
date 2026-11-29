@@ -32,26 +32,165 @@ Crawl4AI stays for custom career pages later.
 
 ## Repository layout
 
-| Path | What |
-|---|---|
-| `compose.yaml` | Services on the box: the agent, Postgres (`db`) and the scouting code (`scout`) |
-| `agent/Dockerfile` | Agent image: Node 22, Claude Code 2.1.310 (pinned), Python, git |
-| `agent/managed-settings/` | Locked permission rules, guard hook and the agent's rules (`CLAUDE.md`), installed read-only on the host |
-| `agent/run-session.sh` | Start one headless session with a turn limit and timeout |
-| `agent/session.sh`, `agent/workspace-step.sh` | The Phase 3 routine: gate, briefing, the session, and packing the agent's branches into `/srv/scout/agent-outbox/agent.bundle` |
-| `agent/tasks/` | The agent's work queue, one file per task |
-| `agent/phase0/` | Smoke tests, guard-rule tests, capability tests (`capability.py`, `tasks/`) |
-| `migrations/` | Numbered SQL files for the database, applied with `scout db migrate` |
-| `ops/db/` | Database setup: role creation on first start, password generator ([README](ops/db/README.md)) |
-| `src/scout/db.py` | `scout db migrate / status / check` |
-| `config/search.json` | Your search terms, Metro Vancouver cities and sweep settings |
-| `src/scout/sources/workbc.py`, `src/scout/sweep.py` | WorkBC search client and `scout sweep` |
-| `src/scout/pipeline/` | Area, workplace and title-match rules; link classifier; employer names; posting records |
-| `src/scout/store.py` | Saving a sweep: postings, employers, events, missed and removed postings |
-| `src/scout/sources/ats.py`, `src/scout/enrich.py` | Ashby, Greenhouse and Lever boards: details for saved postings, matching jobs only on the boards |
-| `src/scout/trust.py` | Trust score and reasons for every posting (scam red flags) |
-| `docs/` | Architecture plan, box setup, Phase 0 results, Phase 1 and 2 plans and results, Phase 3 plan |
-| `src/scout/`, `tests/`, `Dockerfile`, `.devcontainer/` | crawl4ai scaffold (stage 1) |
+```text
+russells-scout/
+│
+├── README.md                         # Project overview and documentation
+├── compose.yaml                      # Docker services: agent, db and scout
+├── Dockerfile                        # Scout runtime image
+├── pyproject.toml                    # Python project configuration
+├── requirements.txt                  # Python dependencies
+├── requirements-dev.txt              # Development dependencies
+├── requirements-runtime.txt          # Runtime dependencies
+├── .dockerignore
+├── .gitignore
+│
+├── .devcontainer/                    # Containerized development environment
+│   └── devcontainer.json
+│
+├── .vscode/                          # VS Code configuration
+│   └── launch.json
+│
+├── agent/                            # Autonomous Claude Code agent
+│   ├── Dockerfile                    # Node 22, Claude Code, Python and Git
+│   ├── env.example                   # Agent environment configuration
+│   ├── run-session.sh                # Headless session with turn/time limits
+│   ├── session.sh                    # Session gate, briefing and execution
+│   ├── workspace-step.sh             # Workspace operations and Git bundling
+│   │
+│   ├── managed-settings/             # Read-only agent governance
+│   │   ├── CLAUDE.md                 # Agent instructions and operating rules
+│   │   ├── managed-settings.json     # Locked permission settings
+│   │   └── hooks/
+│   │       ├── guard.sh              # Safety and permission enforcement
+│   │       └── turns.sh              # Session turn tracking
+│   │
+│   ├── tasks/                        # Agent's work queue
+│   │   ├── README.md
+│   │   ├── 0000-orientation.md
+│   │   ├── 0001-workday.md
+│   │   ├── 0002-workday-bad-items.md
+│   │   └── 0003-amazon.md
+│   │
+│   └── phase0/                       # Agent capability and safety evaluation
+│       ├── smoke.sh                  # Environment smoke tests
+│       ├── test_guard.sh             # Guard-rule tests
+│       ├── capability.py             # Agent capability evaluation
+│       ├── score_box.py              # Evaluation scoring
+│       └── tasks/
+│           ├── operator/             # Operational capability benchmark
+│           └── repair/               # Code repair capability benchmark
+│
+├── config/
+│   └── search.json                   # Search terms, cities and sweep settings
+│
+├── src/
+│   └── scout/                       # Core job scouting engine
+│       ├── __init__.py
+│       ├── cli.py                    # Scout command-line interface
+│       ├── config.py                 # Configuration loading
+│       ├── crawl.py                  # Web crawling with Crawl4AI
+│       ├── extract.py                # Job posting information extraction
+│       ├── models.py                 # Data models
+│       ├── writers.py                # Output writers
+│       │
+│       ├── db.py                     # Database migration, status and checks
+│       ├── store.py                  # Persist postings, employers and events
+│       ├── sweep.py                  # Job discovery and search orchestration
+│       ├── enrich.py                 # Employer and ATS posting enrichment
+│       ├── trust.py                  # Trust scoring and scam detection
+│       ├── digest.py                 # Job scouting digest generation
+│       ├── label.py                  # Job posting labeling
+│       ├── status.py                 # Scout operational status
+│       │
+│       ├── sources/                  # External job data sources
+│       │   ├── __init__.py
+│       │   ├── workbc.py             # WorkBC search client
+│       │   └── ats.py                # Applicant tracking system integrations
+│       │                             # Ashby, Greenhouse, Lever,
+│       │                             # Workday and Amazon Jobs
+│       │
+│       └── pipeline/                 # Job posting processing pipeline
+│           ├── __init__.py
+│           ├── classify.py           # Location, workplace and title matching
+│           ├── dupes.py              # Duplicate posting detection
+│           ├── links.py              # Job link classification
+│           └── record.py             # Posting record construction
+│
+├── migrations/                       # PostgreSQL schema evolution
+│   ├── 0001_initial.sql
+│   ├── 0002_ats_posting_unique_for_ats_only.sql
+│   ├── 0003_duplicates_view.sql
+│   ├── 0004_enrichment.sql
+│   ├── 0005_digests.sql
+│   ├── 0006_digest_files.sql
+│   └── 0007_labels.sql
+│
+├── ops/                              # Deployment and host operations
+│   ├── backup.sh                     # Database backup operations
+│   │
+│   ├── db/                           # PostgreSQL initialization and security
+│   │   ├── README.md
+│   │   ├── make-secrets.sh            # Database password generation
+│   │   └── initdb/
+│   │       └── 01-roles.sh            # Database role initialization
+│   │
+│   ├── sync/                         # Host-to-repository synchronization
+│   │   ├── add-sync-key.sh            # Synchronization key setup
+│   │   ├── pull-from-box.sh           # Retrieve agent work from the host
+│   │   └── sync-gate.sh               # Synchronization safety gate
+│   │
+│   └── systemd/                      # Automated scheduling on the host
+│       ├── install.sh
+│       ├── scout-agent.service       # Autonomous agent execution
+│       ├── scout-agent.timer
+│       ├── scout-sweep.service       # Scheduled job discovery
+│       ├── scout-sweep.timer
+│       ├── scout-digest.service      # Scheduled digest generation
+│       ├── scout-digest.timer
+│       ├── scout-backup.service      # Scheduled database backup
+│       └── scout-backup.timer
+│
+├── tests/                            # Automated tests
+│   ├── fixtures/                     # Reproducible test data
+│   │   ├── ats/                      # ATS response fixtures
+│   │   └── workbc/                   # WorkBC response fixtures
+│   ├── test_agent_session.py
+│   ├── test_ats.py
+│   ├── test_backup.py
+│   ├── test_classify.py
+│   ├── test_config.py
+│   ├── test_db.py
+│   ├── test_digest.py
+│   ├── test_dupes.py
+│   ├── test_enrich.py
+│   ├── test_extract.py
+│   ├── test_label.py
+│   ├── test_links.py
+│   ├── test_store.py
+│   ├── test_sweep.py
+│   ├── test_sync.py
+│   ├── test_trust.py
+│   └── test_workbc.py
+│
+├── examples/
+│   └── sample_careers.html            # Sample career page for testing
+│
+├── notebooks/                        # Interactive project walkthrough
+│   └── Russells_Scout_Project_Walkthrough.ipynb
+│
+└── docs/                             # Architecture and development journey
+    ├── architecture-plan.md          # Overall system architecture
+    ├── box-setup.md                   # Host infrastructure setup
+    ├── phase0-results.md              # Agent capability evaluation results
+    ├── phase1-plan.md
+    ├── phase1-results.md
+    ├── phase2-plan.md
+    ├── phase2-results.md
+    ├── phase3-plan.md
+    ├── phase3-results.md
+    └── phase4-plan.md
+```
 
 ## Agent on the Ubuntu box
 
