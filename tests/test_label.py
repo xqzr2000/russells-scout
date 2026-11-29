@@ -30,7 +30,7 @@ JOBS = {
     "data scientist": [
         job(1, "Data Scientist"),  # strong
         job(2, "Scientist, Data Platform"),  # possible: the words, not the phrase
-        job(3, "Data Scientist", city="Kelowna"),  # outside the area: never asked
+        job(3, "Data Scientist (Okanagan)", city="Kelowna"),  # outside the area: never asked
         job(4, "Senior Data Scientist"),  # strong, then closed: removed
     ],
     "statistician": [job(5, "Statistician II")],  # explore only
@@ -142,3 +142,43 @@ def test_limit(conn):
     label.label(conn, CFG, ask=answers("y", "y"), out=lines.append, limit=1)
     assert "1 posting(s) to label" in lines[0]
     assert len(labels(conn)) == 1
+
+
+@needs_db
+def test_a_label_covers_every_copy_of_the_same_job(conn):
+    # WorkBC and the employer's job board often save the same job twice (one dup group).
+    ids = dict(conn.execute("SELECT title, id FROM postings").fetchall())
+    conn.execute(
+        "UPDATE postings SET dup_group_id = %s WHERE id IN (%s, %s)",
+        (ids["Data Scientist"], ids["Data Scientist"], ids["Scientist, Data Platform"]),
+    )
+    lines: list[str] = []
+    label.label(conn, CFG, ask=answers("y", "q"), out=lines.append)
+    text = "\n".join(lines)
+    assert f"also for the same job: #{ids['Scientist, Data Platform']}" in text
+    assert labels(conn) == [
+        ("Data Scientist", "yes", None),
+        ("Scientist, Data Platform", "yes", f"same job as #{ids['Data Scientist']}"),
+    ]
+    # The copy isn't asked again, now or next time; stats count jobs, not copies.
+    assert "[2/4]" not in text and "[3/4] explore" in text  # the copy (2nd) is passed over
+    out: list[str] = []
+    table = label.stats(conn, CFG, out=out.append)
+    assert table["strong"]["yes"] == 1 and "yes" not in table.get("possible", {})
+    assert "labelled: 1 (target 150, at least 30 from explore); plus 1 copies" in "\n".join(out)
+    lines.clear()
+    label.label(conn, CFG, ask=answers("q"), out=lines.append)
+    assert "2 posting(s) to label" in lines[0]
+
+
+@needs_db
+def test_undo_removes_the_copies_too(conn):
+    ids = dict(conn.execute("SELECT title, id FROM postings").fetchall())
+    conn.execute(
+        "UPDATE postings SET dup_group_id = %s WHERE id IN (%s, %s)",
+        (ids["Data Scientist"], ids["Data Scientist"], ids["Scientist, Data Platform"]),
+    )
+    lines: list[str] = []
+    label.label(conn, CFG, ask=answers("y", "u", "q"), out=lines.append)
+    assert "(and 1 copy)" in "\n".join(lines)
+    assert labels(conn) == []
