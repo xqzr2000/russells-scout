@@ -46,6 +46,14 @@ class SearchConfig:
     area: AreaSettings
     sweep: SweepSettings
     path: Path
+    # Phase 4.1: candidate titles searched like the terms, to measure what the terms miss.
+    # A posting only they find is a possible match, never strong (docs/phase4-plan.md §3).
+    explore_terms: tuple[str, ...] = ()
+
+    @property
+    def all_terms(self) -> tuple[str, ...]:
+        """What a full sweep searches: the terms, then the explore terms."""
+        return self.terms + self.explore_terms
 
 
 def default_path() -> Path:
@@ -72,10 +80,10 @@ def parse(raw: object, path: Path | str = "search.json") -> SearchConfig:
     def fail(field: str, problem: str) -> ConfigError:
         return ConfigError(f"{path.name}: {field} {problem}")
 
-    def obj(value: object, field: str, keys: set[str]) -> dict:
+    def obj(value: object, field: str, keys: set[str], optional: set[str] = frozenset()) -> dict:
         if not isinstance(value, dict):
             raise fail(field, "must be an object")
-        unknown = sorted(set(value) - keys)
+        unknown = sorted(set(value) - keys - optional)
         if unknown:
             raise fail(field, f"has unknown key(s): {', '.join(unknown)}")
         missing = sorted(keys - set(value))
@@ -83,8 +91,8 @@ def parse(raw: object, path: Path | str = "search.json") -> SearchConfig:
             raise fail(field, f"is missing: {', '.join(missing)}")
         return value
 
-    def strings(value: object, field: str) -> tuple[str, ...]:
-        if not isinstance(value, list) or not value:
+    def strings(value: object, field: str, empty_ok: bool = False) -> tuple[str, ...]:
+        if not isinstance(value, list) or (not value and not empty_ok):
             raise fail(field, "must be a non-empty list of strings")
         out: list[str] = []
         seen: set[str] = set()
@@ -111,7 +119,7 @@ def parse(raw: object, path: Path | str = "search.json") -> SearchConfig:
             raise fail(field, f"must be a whole number from {lo} to {hi} (got {value!r})")
         return value
 
-    top = obj(raw, "the file", {"terms", "area", "sweep"})
+    top = obj(raw, "the file", {"terms", "area", "sweep"}, optional={"explore_terms"})
     area = obj(top["area"], "area", {"metro", "include_remote", "keep_other_bc"})
     sweep = obj(top["sweep"], "sweep", {"page_size", "max_pages_per_term", "delay_seconds"})
 
@@ -119,8 +127,16 @@ def parse(raw: object, path: Path | str = "search.json") -> SearchConfig:
     if isinstance(delay, bool) or not isinstance(delay, (int, float)) or delay < MIN_DELAY_SECONDS:
         raise fail("sweep.delay_seconds", f"must be a number ≥ {MIN_DELAY_SECONDS} (got {delay!r})")
 
+    terms = strings(top["terms"], "terms")
+    explore = strings(top.get("explore_terms", []), "explore_terms", empty_ok=True)
+    known = {t.casefold() for t in terms}
+    for i, t in enumerate(explore):
+        if t.casefold() in known:
+            raise fail(f"explore_terms[{i}]", f"repeats {t!r} from terms")
+
     return SearchConfig(
-        terms=strings(top["terms"], "terms"),
+        terms=terms,
+        explore_terms=explore,
         area=AreaSettings(
             metro=strings(area["metro"], "area.metro"),
             include_remote=boolean(area["include_remote"], "area.include_remote"),

@@ -5,7 +5,7 @@
   scout db migrate    Apply new migrations/ files to Postgres (as scout_migrate).
   scout db status     List applied and pending migrations.
   scout db check      Connect as each role and check what it can and can't do.
-  scout sweep [--dry-run] [--term T ...] [--no-save] [--replay SWEEP]
+  scout sweep [--dry-run] [--term T ...] [--no-save] [--replay SWEEP] [--field all]
                       Search WorkBC for every term in config/search.json, classify the
                       postings, print a summary and save them to the database.
                       --dry-run writes nothing to the database; --replay (with
@@ -114,6 +114,12 @@ def main(argv: list[str] | None = None) -> int:
         "--replay", metavar="SWEEP", help="use a saved sweep (e.g. sweep-20261031-065758Z)"
     )
     p_sweep.add_argument("--no-enrich", action="store_true", help="don't read job boards after")
+    p_sweep.add_argument(
+        "--field",
+        choices=["title", "all"],
+        default="title",
+        help="where WorkBC looks for the term (anything but title: --dry-run only)",
+    )
 
     sub.add_parser("status", help="what's in the database, at a glance")
 
@@ -145,6 +151,7 @@ def main(argv: list[str] | None = None) -> int:
             save_raw=not args.no_save,
             replay=args.replay,
             enrich_after=not args.no_enrich,
+            field=args.field,
         )
     if args.command == "enrich":
         return run_enrich(args.dry_run, args.boards)

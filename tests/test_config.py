@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -71,3 +72,26 @@ def test_missing_and_broken_files(tmp_path):
     bad.write_text('{"terms": [}')
     with pytest.raises(config.ConfigError, match="not valid JSON"):
         config.load(bad)
+
+
+def test_explore_terms():
+    cfg = config.load(REPO / "config" / "search.json")
+    assert len(cfg.explore_terms) == 16 and "statistician" in cfg.explore_terms
+    assert cfg.all_terms == cfg.terms + cfg.explore_terms
+    # Optional, and may be empty.
+    assert parsed(lambda r: r.pop("explore_terms")).explore_terms == ()
+    assert parsed(lambda r: r.update(explore_terms=[])).explore_terms == ()
+
+
+@pytest.mark.parametrize(
+    "explore, problem",
+    [
+        (["Data Scientist"], "explore_terms[0] repeats 'Data Scientist' from terms"),
+        (["nlp", "NLP"], "explore_terms[1] repeats 'NLP'"),
+        ("statistician", "explore_terms must be a non-empty list of strings"),
+        ([""], "explore_terms[0] must be a non-empty string"),
+    ],
+)
+def test_bad_explore_terms(explore, problem):
+    with pytest.raises(config.ConfigError, match=re.escape(problem)):
+        parsed(lambda r: r.update(explore_terms=explore))
