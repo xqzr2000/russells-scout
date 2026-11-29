@@ -98,13 +98,20 @@ def http_post(url: str, body: dict) -> bytes:
         raise TransportError(str(getattr(e, "reason", e))) from None
 
 
-def search_body(term: str, page: int, page_size: int) -> dict:
+# Where WorkBC looks for the keyword. Scout searches titles; "all" is tried in a dry run only
+# (Phase 4.1: does WorkBC accept it, and what does it add?).
+SEARCH_FIELDS = ("title", "all")
+
+
+def search_body(term: str, page: int, page_size: int, field: str = "title") -> dict:
     # Only fields WorkBC knows: unknown fields are rejected with 400.
+    if field not in SEARCH_FIELDS:
+        raise ValueError(f"unknown search field {field!r}")
     return {
         "Page": page,
         "PageSize": page_size,
         "Keyword": term,
-        "SearchInField": "title",
+        "SearchInField": field,
         "SortOrder": SORT_NEWEST_FIRST,
     }
 
@@ -204,6 +211,7 @@ def fetch_term(
     sleep: Callable[[float], None] = time.sleep,
     saver: _Saver | None = None,
     first_request: list[bool] | None = None,
+    field: str = "title",
 ) -> TermResult:
     """Fetch every page of one term. Never raises for HTTP or data problems."""
     res = TermResult(term)
@@ -216,7 +224,7 @@ def fetch_term(
                 sleep(delay)
             first_request[0] = False
             try:
-                raw = post(api, search_body(term, page, page_size))
+                raw = post(api, search_body(term, page, page_size, field))
                 break
             except HttpError as e:
                 if e.status in (401, 403):
@@ -276,6 +284,7 @@ def sweep(
     sleep: Callable[[float], None] = time.sleep,
     raw_dir: Path | None = None,
     clock: Callable[[], float] = time.time,
+    field: str = "title",
 ) -> SweepResult:
     warnings: list[str] = []
     saver = _Saver(raw_dir, warnings.append) if raw_dir else None
@@ -295,6 +304,7 @@ def sweep(
             sleep=sleep,
             saver=saver,
             first_request=first_request,
+            field=field,
         )
         results.append(r)
         for job_id, job in r.jobs.items():

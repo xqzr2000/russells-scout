@@ -89,8 +89,54 @@ def _counts(counter: Counter, n: int = 15) -> str:
     return ", ".join(f"{k} {v}" for k, v in counter.most_common(n)) or "-"
 
 
+def _term_count(chosen: list[str], cfg: config.SearchConfig) -> str:
+    explore = sum(1 for t in chosen if t in cfg.explore_terms)
+    if not explore:
+        return f"{len(chosen)} terms"
+    return f"{len(chosen) - explore} terms + {explore} explore terms"
+
+
+def _explore_section(
+    result: workbc.SweepResult, records: list[PostingRecord], explore: tuple[str, ...], out
+) -> None:
+    """What the explore terms add (Phase 4.1): postings no main term found, per explore term."""
+    ran = [t for t in result.terms if t.term in explore]
+    if not ran:
+        return
+    by_id = {r.workbc_job_id: r for r in records}
+    only = {
+        jid: terms
+        for jid, terms in result.matched_terms.items()
+        if all(t in explore for t in terms)
+    }
+    near = {jid for jid in only if by_id[jid].area in ("metro", "remote")}
+    pages = {t.term: max(t.pages, 1) for t in result.terms}
+    main_pages = sum(n for term, n in pages.items() if term not in explore)
+    explore_pages = sum(n for term, n in pages.items() if term in explore)
+    out("")
+    out(
+        f"== explore terms: {len(only)} posting(s) no main term found"
+        f" ({len(near)} in Metro Vancouver or remote)"
+    )
+    out(f"  {'explore term':26} {'found':>5} {'new':>5} {'near':>5}")
+    for t in ran:
+        new = [jid for jid, terms in only.items() if t.term in terms]
+        new_near = sum(1 for jid in new if jid in near)
+        out(f"  {t.term:26} {len(t.jobs):>5} {len(new):>5} {new_near:>5}")
+    for jid in list(near)[:15]:
+        r = by_id[jid]
+        out(f"  new: {r.title} | {r.employer_name} | {', '.join(only[jid])}")
+    if len(near) > 15:
+        out(f"  … and {len(near) - 15} more")
+    out(f"  requests: main terms {main_pages}, explore terms {explore_pages}")
+
+
 def summarize(
-    result: workbc.SweepResult, records: list[PostingRecord], out=print, replayed: bool = False
+    result: workbc.SweepResult,
+    records: list[PostingRecord],
+    out=print,
+    replayed: bool = False,
+    explore: tuple[str, ...] = (),
 ) -> None:
     out(f"{'term':26} {'outcome':10} {'count':>5} {'got':>5} {'pages':>5}  note")
     for t in result.terms:
@@ -126,6 +172,8 @@ def summarize(
         out(f"  possible: {r.title} | {r.employer_name}")
     if len(loose) > 12:
         out(f"  … and {len(loose) - 12} more possible matches")
+
+    _explore_section(result, records, explore, out)
 
     out("")
     out("== employers and job-board systems")
@@ -191,9 +239,13 @@ def run(
     replay: str | None = None,
     enrich_after: bool = True,
     ats_get=None,
+    field: str = "title",
 ) -> int:
     if replay and not dry_run:
         out("ERROR: --replay only works with --dry-run (a replay must not change the database)")
+        return 2
+    if field != "title" and not dry_run:
+        out("ERROR: --field only works with --dry-run (Scout saves title searches only)")
         return 2
     try:
         cfg = config.load()
@@ -201,9 +253,9 @@ def run(
         out(f"ERROR: {e}")
         return 1
 
-    chosen = list(cfg.terms)
+    chosen = list(cfg.all_terms)
     if terms:
-        unknown = [t for t in terms if t not in cfg.terms]
+        unknown = [t for t in terms if t not in cfg.all_terms]
         if unknown:
             out(f"ERROR: not in {cfg.path.name}: {', '.join(unknown)}")
             return 1
@@ -231,10 +283,11 @@ def run(
             out(f"ERROR: no saved sweep at {shown_path(folder)}")
             return 1
         post, sleep, raw_dir, delay = replay_post(folder), (lambda s: None), None, 0.5
-        out(f"WorkBC sweep (dry run, replaying {shown_path(folder)}): {len(chosen)} terms")
+        out(f"WorkBC sweep (dry run, replaying {shown_path(folder)}): {_term_count(chosen, cfg)}")
     else:
         mode = "dry run" if dry_run else "saving to the database"
-        out(f"WorkBC sweep ({mode}): {len(chosen)} terms, titles only, all of B.C.")
+        where = "titles only" if field == "title" else f"search field {field!r}"
+        out(f"WorkBC sweep ({mode}): {_term_count(chosen, cfg)}, {where}, all of B.C.")
 
     result = workbc.sweep(
         chosen,
@@ -246,10 +299,11 @@ def run(
         post=post,
         sleep=sleep,
         clock=time.time,
+        field=field,
     )
     records = [build(job, result.matched_terms[jid], cfg) for jid, job in result.jobs.items()]
     out("")
-    summarize(result, records, out, replayed=bool(replay))
+    summarize(result, records, out, replayed=bool(replay), explore=cfg.explore_terms)
     if raw_dir is not None:
         pruned = prune_raw(raw_dir.parent)
         if pruned:
@@ -258,7 +312,7 @@ def run(
     if conn is not None:
         with conn:
             stats = store.save_sweep(
-                conn, result, records, cfg, all_terms=list(chosen) == list(cfg.terms)
+                conn, result, records, cfg, all_terms=list(chosen) == list(cfg.all_terms)
             )
             report_saved(stats, out)
             if enrich_after:

@@ -127,3 +127,55 @@ def test_prune_raw_deletes_only_old_sweep_folders(tmp_path):
     left = sorted(p.name for p in tmp_path.iterdir())
     assert left == ["notes", "sweep-20260801-064000Z", "sweep-20261020-064000Z", "sweep-garbled"]
     assert sweep.prune_raw(tmp_path, now=now) == 0
+
+
+def test_explore_terms_report_what_the_terms_missed(monkeypatch, tmp_path):
+    # Phase 4.1: an explore term's postings that no main term found are possible matches,
+    # counted per explore term, with the requests split between the two lists.
+    monkeypatch.setenv("SCOUT_RAW_DIR", str(tmp_path))
+    jobs = json.loads(PAGE)["result"]
+    stat = {**jobs[0], "JobId": 990001, "Title": "Statistician II"}
+
+    def post(url, body):
+        if body["Keyword"] == "statistician":
+            return json.dumps({"result": [stat, jobs[0]], "count": 2}).encode()
+        return fake_post(url, body)
+
+    code, text = dry_run(terms=["data scientist", "statistician"], post=post)
+    assert code == 0, text
+    assert "1 terms + 1 explore terms" in text
+    assert (
+        "== explore terms: 1 posting(s) no main term found (1 in Metro Vancouver or remote)" in text
+    )
+    assert "statistician                   2     1     1" in text  # found, new, near
+    assert "new: Statistician II |" in text
+    assert "requests: main terms 1, explore terms 1" in text
+    cfg = config.load(REPO / "config" / "search.json")
+    assert build(stat, ["statistician"], cfg).match_quality == "loose"  # never strong
+
+
+def test_field_other_than_title_is_dry_run_only(monkeypatch):
+    lines: list[str] = []
+    code = sweep.run(False, out=lines.append, field="all")
+    assert code == 2 and "--field only works with --dry-run" in lines[0]
+
+
+def test_dry_run_can_try_another_search_field(monkeypatch, tmp_path):
+    monkeypatch.setenv("SCOUT_RAW_DIR", str(tmp_path))
+    fields = []
+
+    def post(url, body):
+        fields.append(body["SearchInField"])
+        return fake_post(url, body)
+
+    code, text = dry_run(terms=["data scientist"], post=post, field="all")
+    assert code == 0 and set(fields) == {"all"}
+    assert "search field 'all'" in text
+
+
+def test_search_body_refuses_unknown_fields():
+    assert workbc.search_body("x", 1, 50)["SearchInField"] == "title"
+    import pytest
+
+    with pytest.raises(ValueError):
+        workbc.search_body("x", 1, 50, "description")
