@@ -190,6 +190,35 @@ def _boards(
 THROTTLE_STRIKES = 2
 
 
+# 11-20 to 11-28: Workday refused every request from the box (HTTP 429), even two runs a day of
+# one or two boards. While a platform refuses everything, try it once a day: the run after a
+# run in which every one of its boards got a 429 leaves it alone, if that was under
+# COOL_DOWN_HOURS ago. With sweeps at 06:40 and 16:40, that is one probe each morning; the
+# first one that gets through ends the cool-down.
+COOL_DOWN_HOURS = 20
+
+
+def _cooling_down(conn) -> set[str]:
+    rows = conn.execute(
+        """
+        WITH last AS (
+            SELECT split_part(s.name, ':', 1) AS ats, max(rs.run_id) AS run_id
+            FROM run_source_results rs JOIN sources s ON s.id = rs.source_id
+            WHERE s.kind = 'ats' GROUP BY 1
+        )
+        SELECT last.ats FROM last
+        JOIN scout_runs r ON r.id = last.run_id
+        JOIN run_source_results rs ON rs.run_id = last.run_id
+        JOIN sources s ON s.id = rs.source_id AND split_part(s.name, ':', 1) = last.ats
+        WHERE r.started_at > now() - make_interval(hours => %s)
+        GROUP BY last.ats
+        HAVING bool_and(rs.outcome = 'transient' AND rs.error LIKE 'HTTP 429%%')
+        """,
+        (COOL_DOWN_HOURS,),
+    )
+    return {row[0] for row in rows}
+
+
 def _least_recently_tried_first(conn, boards: list[tuple[str, str, str | None]]):
     """Within each platform, the boards tried longest ago first (never tried: first of all),
     then by name. A run that stops early for throttling leaves its untried boards at the
@@ -413,8 +442,9 @@ def enrich(
 
     # Platforms whose last THROTTLE_STRIKES boards in a row answered HTTP 429 in this run.
     strikes: dict[str, int] = {}
+    cooling = set() if only else _cooling_down(conn)
     for n, (ats, board, host) in enumerate(boards):
-        if strikes.get(ats, 0) >= THROTTLE_STRIKES:
+        if ats in cooling or strikes.get(ats, 0) >= THROTTLE_STRIKES:
             # All of a platform's boards share its API (every *.myworkdayjobs.com tenant),
             # so once it throttles Scout the rest would only collect 429s and keep the
             # throttle going (2026-11-20: 16 Workday boards failed in one run). Not tried
