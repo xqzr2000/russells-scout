@@ -57,122 +57,21 @@ russells-scout/
 │   ├── run-session.sh                # Headless session with turn/time limits
 │   ├── session.sh                    # Session gate, briefing and execution
 │   ├── workspace-step.sh             # Workspace operations and Git bundling
-│   │
 │   ├── managed-settings/             # Read-only agent governance
-│   │   ├── CLAUDE.md                 # Agent instructions and operating rules
-│   │   ├── managed-settings.json     # Locked permission settings
-│   │   └── hooks/
-│   │       ├── guard.sh              # Safety and permission enforcement
-│   │       └── turns.sh              # Session turn tracking
-│   │
 │   ├── tasks/                        # Agent's work queue
-│   │   ├── README.md
-│   │   ├── 0000-orientation.md
-│   │   ├── 0001-workday.md
-│   │   ├── 0002-workday-bad-items.md
-│   │   └── 0003-amazon.md
-│   │
 │   └── phase0/                       # Agent capability and safety evaluation
-│       ├── smoke.sh                  # Environment smoke tests
-│       ├── test_guard.sh             # Guard-rule tests
-│       ├── capability.py             # Agent capability evaluation
-│       ├── score_box.py              # Evaluation scoring
-│       └── tasks/
-│           ├── operator/             # Operational capability benchmark
-│           └── repair/               # Code repair capability benchmark
 │
 ├── config/
 │   └── search.json                   # Search terms, cities and sweep settings
 │
 ├── src/
 │   └── scout/                       # Core job scouting engine
-│       ├── __init__.py
-│       ├── cli.py                    # Scout command-line interface
-│       ├── config.py                 # Configuration loading
-│       ├── crawl.py                  # Web crawling with Crawl4AI
-│       ├── extract.py                # Job posting information extraction
-│       ├── models.py                 # Data models
-│       ├── writers.py                # Output writers
-│       │
-│       ├── db.py                     # Database migration, status and checks
-│       ├── store.py                  # Persist postings, employers and events
-│       ├── sweep.py                  # Job discovery and search orchestration
-│       ├── enrich.py                 # Employer and ATS posting enrichment
-│       ├── trust.py                  # Trust scoring and scam detection
-│       ├── digest.py                 # Job scouting digest generation
-│       ├── label.py                  # Job posting labeling
-│       ├── status.py                 # Scout operational status
-│       │
-│       ├── sources/                  # External job data sources
-│       │   ├── __init__.py
-│       │   ├── workbc.py             # WorkBC search client
-│       │   └── ats.py                # Applicant tracking system integrations
-│       │                             # Ashby, Greenhouse, Lever,
-│       │                             # Workday and Amazon Jobs
-│       │
-│       └── pipeline/                 # Job posting processing pipeline
-│           ├── __init__.py
-│           ├── classify.py           # Location, workplace and title matching
-│           ├── dupes.py              # Duplicate posting detection
-│           ├── links.py              # Job link classification
-│           └── record.py             # Posting record construction
 │
 ├── migrations/                       # PostgreSQL schema evolution
-│   ├── 0001_initial.sql
-│   ├── 0002_ats_posting_unique_for_ats_only.sql
-│   ├── 0003_duplicates_view.sql
-│   ├── 0004_enrichment.sql
-│   ├── 0005_digests.sql
-│   ├── 0006_digest_files.sql
-│   └── 0007_labels.sql
 │
 ├── ops/                              # Deployment and host operations
-│   ├── backup.sh                     # Database backup operations
-│   │
-│   ├── db/                           # PostgreSQL initialization and security
-│   │   ├── README.md
-│   │   ├── make-secrets.sh            # Database password generation
-│   │   └── initdb/
-│   │       └── 01-roles.sh            # Database role initialization
-│   │
-│   ├── sync/                         # Host-to-repository synchronization
-│   │   ├── add-sync-key.sh            # Synchronization key setup
-│   │   ├── pull-from-box.sh           # Retrieve agent work from the host
-│   │   └── sync-gate.sh               # Synchronization safety gate
-│   │
-│   └── systemd/                      # Automated scheduling on the host
-│       ├── install.sh
-│       ├── scout-agent.service       # Autonomous agent execution
-│       ├── scout-agent.timer
-│       ├── scout-sweep.service       # Scheduled job discovery
-│       ├── scout-sweep.timer
-│       ├── scout-digest.service      # Scheduled digest generation
-│       ├── scout-digest.timer
-│       ├── scout-backup.service      # Scheduled database backup
-│       └── scout-backup.timer
 │
 ├── tests/                            # Automated tests
-│   ├── fixtures/                     # Reproducible test data
-│   │   ├── ats/                      # ATS response fixtures
-│   │   └── workbc/                   # WorkBC response fixtures
-│   ├── test_agent_session.py
-│   ├── test_ats.py
-│   ├── test_backup.py
-│   ├── test_classify.py
-│   ├── test_config.py
-│   ├── test_db.py
-│   ├── test_digest.py
-│   ├── test_dupes.py
-│   ├── test_enrich.py
-│   ├── test_extract.py
-│   ├── test_label.py
-│   ├── test_links.py
-│   ├── test_store.py
-│   ├── test_sweep.py
-│   ├── test_sync.py
-│   ├── test_trust.py
-│   └── test_workbc.py
-│
 ├── examples/
 │   └── sample_careers.html            # Sample career page for testing
 │
@@ -180,16 +79,6 @@ russells-scout/
 │   └── Russells_Scout_Project_Walkthrough.ipynb
 │
 └── docs/                             # Architecture and development journey
-    ├── architecture-plan.md          # Overall system architecture
-    ├── box-setup.md                   # Host infrastructure setup
-    ├── phase0-results.md              # Agent capability evaluation results
-    ├── phase1-plan.md
-    ├── phase1-results.md
-    ├── phase2-plan.md
-    ├── phase2-results.md
-    ├── phase3-plan.md
-    ├── phase3-results.md
-    └── phase4-plan.md
 ```
 
 ## Agent on the Ubuntu box
