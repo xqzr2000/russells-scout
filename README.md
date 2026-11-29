@@ -5,7 +5,7 @@ PostgreSQL. Scouting scripts run on timers with zero LLM tokens; an agent (Claud
 DeepSeek API, in a hardened container) builds and repairs those scripts.
 Full design: [docs/architecture-plan.md](docs/architecture-plan.md) (v3.2).
 
-> This project uses Crawl4AI (<https://github.com/unclecode/crawl4ai>) for web data extraction.
+This project uses [Crawl4AI](<https://github.com/unclecode/crawl4ai>) for web data extraction.
 
 ## Colab walkthrough
 
