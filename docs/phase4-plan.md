@@ -1,0 +1,143 @@
+# Phase 4 plan: discovery and coverage
+
+Status: **planned** (2026-11-29). Architecture plan: [architecture-plan.md](architecture-plan.md)
+§9, §13, §17 (discussions 3 and 4: wider matching and scouting tools).
+
+**Goal:** Scout finds the relevant jobs its 10 title terms miss, and stops calling irrelevant
+ones strong. After that, the agent adds the next career-site sources. **Exit:** measured against
+jobs you've labelled yourself, the matching is both precise and complete (§6); and at least one
+more agent-built source runs on the timers.
+
+Scouting still uses zero tokens, and paid tools stay deferred (decided 2026-11-29).
+
+## 1. Where matching stands
+
+- **Finding jobs:** the WorkBC search runs on job titles only (`SearchInField: "title"`), with
+  10 terms (`config/search.json`). Job boards only add postings whose title has every word of
+  some term (`classify.term_hits`).
+- **Judging them:** a posting is **strong** (in "relevant now" and the digest's new jobs) when
+  it's in Metro Vancouver or remote and a term appears as a whole phrase in its title. It's
+  **possible** (the digest's "possible matches") when the title merely contains the term's
+  words. "ML" counts as "machine learning" and "AI" as "artificial intelligence".
+- **Too generous:** 159 of 188 active postings were strong on 11-27. "AI" makes titles like
+  "System Design Engineer – AI and Data Center" strong, and so would "Data Center Technician".
+- **Missing jobs:** unknown, and measuring it is the first step. Likely misses are titles
+  without any of the terms, for example:
+  - analytics engineer, BI developer, insights or reporting analyst;
+  - statistician, research or applied scientist;
+  - MLOps, NLP, computer vision or LLM engineer;
+  - quantitative researcher.
+
+## 2. Decisions (2026-11-29)
+
+- **Rules only, zero tokens.** Relevance is plain, explainable code: title patterns plus
+  keywords in the description, when a job board gave one. No model and no DeepSeek in the
+  daily runs. (The choices offered were rules, a small local model, or a DeepSeek call per
+  posting.)
+- **Paid tools** (Firecrawl, Tavily) stay deferred; the agent keeps using the job boards'
+  public APIs.
+- **Wider matching first.** Claude builds it through PRs, because classification is outside
+  the agent's paths. **New sources second**, as agent tasks on the timer, using the Phase 3
+  loop.
+- **You are the measure.** You label a sample of postings as yes, maybe or no; the rules are
+  tuned and scored against your labels.
+  - Labels and postings stay in the database on the box. WorkBC data never goes into the
+    public repo; tests use made-up postings.
+  - The results doc reports only counts and rates.
+- **WorkBC stays a polite guest.** A sweep may use at most twice today's requests. A new term
+  costs 1–2 requests a sweep, and terms that never find a job you'd want are dropped.
+
+## 3. Wider matching (tasks 4.1–4.4, Claude)
+
+**4.1 A wider net.**
+- Add `explore_terms` to `config/search.json`: about 20–30 candidate titles from §1, each run
+  like the main terms.
+- Postings found only by an explore term are stored as **possible**. They're tagged with the
+  term that found them, so each term's yield can be measured.
+- Check on the box, with one dry run, whether WorkBC's search accepts a non-title
+  `SearchInField` (e.g. all fields). If it does, add 3–5 skill phrases ("machine learning",
+  "Python SQL", "statistical modelling") searched that way.
+
+**4.2 Labelling.**
+- Migration 0007: a `labels` table (posting, `yes` / `maybe` / `no`, when, optional note),
+  written by the ingest role.
+- `scout label` on the box shows one posting at a time: title, employer, city, how it was
+  found, and the first lines of the description if there is one. It records y, m or n.
+- It offers postings in a set order: the current strong ones, then the possible ones, then
+  the ones found by explore terms, then a sample of recently removed ones. About 150 labels
+  take roughly 20–30 minutes, and can be done in several sittings.
+
+**4.3 Relevance rules.**
+- Replace the exact/loose test with a small scored rule set in `pipeline/relevance.py`:
+  - **role patterns:** data scientist, data/analytics/ML engineer, data analyst, BI developer,
+    statistician, …;
+  - **qualifiers:** senior, lead, intern;
+  - **negative patterns:** data center, data entry, sales, hardware design, …;
+  - **description keywords** when there's a description: Python, SQL, modelling, statistics,
+    pandas, Spark, ….
+- The result is **strong**, **possible** or **no**, with readable reasons, like the trust
+  score. Migration 0008 stores `relevance` and `relevance_reasons`.
+- The digest, `scout status` and the views use relevance instead of `match_quality`. The old
+  column stays for comparison until the results are in.
+
+**4.4 Scoring.** `scout label --report`:
+- compares the rules with your labels (precision, recall, and every disagreement listed);
+- shows each search term's yield: postings found, labelled yes, and found only by that term.
+
+Tuning means editing the rules and running the report again. When the targets in §6 hold,
+switch the digest over and drop the dead explore terms.
+
+## 4. New sources (tasks 4.5–4.6, the agent)
+
+- **4.5 Task 0004:** EA and lululemon, which use the same career-site platform
+  (`/en_US/careers/JobDetail/`; about 18 postings). This follows the same pattern as task 0003
+  (Amazon): robots.txt first, search per term limited to the area, synthetic fixtures, and
+  read-only requests at most 1 per second.
+- **4.6 Task 0005:** the next largest group not covered on the day (Workable, 9 postings, on
+  11-01; to be re-counted from `boards.csv`).
+- Before 4.5, carry-overs from Phase 3:
+  - update the rules wording for `repair_sources` (a rules version bump and reinstall);
+  - add a way to close a rejected agent branch (a list on `main` that the before-step
+    honours).
+
+## 5. Build order
+
+| Step | What | Who | Done when |
+|---|---|---|---|
+| 4.1 | `explore_terms`; the `SearchInField` check | Claude, then a box dry run | The sweep stores explore-only postings as possible, tagged; the request count is reported |
+| 4.2 | Migration 0007, `scout label` | Claude | Labels can be recorded and listed on the box |
+| 4.3 | You label about 150 postings | Russell | At least 150 labels, at least 30 of them from explore terms |
+| 4.4 | `relevance.py`, migration 0008, `--report`, then tuning | Claude | §6 targets 2–3 hold on the labels |
+| 4.5 | Task 0004 (EA + lululemon) | Agent, then review | Merged and running |
+| 4.6 | Task 0005 | Agent, then review | Merged and running |
+| 4.7 | Two weeks on the timers, then `docs/phase4-results.md` | All | §6 checked |
+
+The carry-overs, done along the way:
+- the WorkBC sweep honours `Retry-After`;
+- the `v_new_relevant_7d` dup-group migration;
+- the rules wording and closed-branches items from §4.
+
+## 6. Exit criteria
+
+1. **Labels:** at least 150 postings labelled by you, at least 30 of them found only by explore
+   terms.
+2. **Precision:** of the labelled postings the rules call strong, at least 90% are labelled yes
+   (maybe counts as half).
+3. **Coverage:** of the postings labelled yes, at least 90% are strong or possible, and at
+   least 80% are strong.
+4. **What the wider net is worth:** the report states how many yes-labelled postings the
+   original 10 terms missed. Explore terms that found none are dropped.
+5. **Still polite and free:** zero tokens in the daily runs; a sweep uses at most twice
+   today's requests.
+6. **New sources:** at least one more agent-built source (task 0004) is merged and has run on
+   the timers for a week, with its WorkBC postings at 80% or more with a description.
+7. **Scouting unaffected:** sweeps, digests and backups keep their schedule throughout.
+
+## 7. Not in Phase 4
+
+- A model or DeepSeek judging relevance (decided against on 2026-11-29; revisit only if the
+  rules can't reach §6).
+- Paid search and scraping tools.
+- Any way around Workday's rate limiting. Workday stays a watch item from Phase 3.
+- Phase 5 hardening: the restore test from WSL2, a rebuild on a new box, and reviewing
+  flagged listings.

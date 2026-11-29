@@ -536,6 +536,10 @@ limiting from 11-14 and is a watch item.
 
 ### Phase 4 — Discovery and coverage
 
+**Planned (2026-11-29):** [phase4-plan.md](phase4-plan.md). Wider matching first, as plain
+rules with zero tokens, scored against postings Russell labels himself; then new career-site
+sources built by the agent. Paid tools stay deferred.
+
 New sources found and investigated by the agent; wider matching for similar jobs that the title list misses; scouting-tool decisions applied (Firecrawl/Tavily or alternatives).
 
 ### Phase 5 — Long-run hardening
@@ -601,8 +605,9 @@ SSH: key-only login for `shaw2012`, LAN-only firewall, fixed address. A separate
 **Next discussions, in suggested order**
 1. ~~**The agent's routine**~~ — decided 2026-11-07 ([phase3-plan.md](phase3-plan.md) §2–3).
 2. ~~**How agent changes go live**~~ — decided 2026-11-07: reviewed PRs ([phase3-plan.md](phase3-plan.md) §2).
-3. **Wider matching:** similar jobs the title list misses (Phase 4).
-4. **Scouting tools:** Firecrawl, Tavily (deferred); Crawl4AI for custom career pages.
+3. ~~**Wider matching:**~~ decided 2026-11-29: rules only, zero tokens, measured against
+   Russell's labels ([phase4-plan.md](phase4-plan.md)).
+4. ~~**Scouting tools:**~~ decided 2026-11-29: Firecrawl and Tavily stay deferred.
 
 **Other open items**
 - Groq or other fallback provider: would need an Anthropic-compatible route; dropped for now.
