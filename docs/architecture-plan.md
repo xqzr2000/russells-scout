@@ -527,6 +527,11 @@ removed; no LLM calls.
 
 ### Phase 3 — The agent takes over
 
+**Done (2026-11-29):** [phase3-results.md](phase3-results.md), 6 of 7 exit criteria. The agent
+built the Workday adapter and the amazon.jobs source, repaired a real failure from the timer,
+and ran a week on the timer for about $2 a month. Workday coverage was lost to Workday's rate
+limiting from 11-14 and is a watch item.
+
 **Planned (2026-11-07):** [phase3-plan.md](phase3-plan.md), covering the routine (one daily session at 10:20, only when there's work) and how changes go live (reviewed PRs from a git bundle). Agent sessions on the host timer; locked `CLAUDE.md`; the routine; how agent changes reach the runtime. First real tasks: a Workday enrichment adapter (the largest single ATS group, about 21% of postings in the probe), then the largest custom career sites. Exit: the agent adds, tunes and repairs sources inside its rules and the monthly budget.
 
 ### Phase 4 — Discovery and coverage
@@ -660,6 +665,17 @@ SSH: key-only login for `shaw2012`, LAN-only firewall, fixed address. A separate
 - The agent's rules are locked in the managed-policy `CLAUDE.md`. Tasks are files in
   `agent/tasks/` on `main`. No database connection for the agent in Phase 3; a read-only
   briefing instead.
+
+### Decisions log (2026-11-29) — Phase 3 closed
+
+- Phase 3 done with 6 of 7 exit criteria ([phase3-results.md](phase3-results.md)). Criterion 1
+  (Workday coverage ≥80%) was met on 11-08 and lost when Workday began answering the box with
+  HTTP 429; it is a watch item, not a blocker.
+- Workday's limits are respected: a breaker after two throttled boards, boards take turns, and
+  one probe a day while Workday refuses everything. Scout's user agent stays honest; no
+  workarounds.
+- Agent repair sessions don't start for rate limiting (HTTP 429), and a new repair waits while
+  one is waiting for review.
 
 ### First milestone
 

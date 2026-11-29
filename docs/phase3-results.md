@@ -17,8 +17,9 @@ and 11-28.
 | 6 | **Still safe:** smoke passes with the new mounts; acceptance tests 6–11 re-checked | **Pass** | `agent/phase0/smoke.sh` on 11-19 with the live checks: **32 passed, 0 failed**. It confirms that `/src/main` and `/briefing` are read-only, and that the container has no Docker socket, no capabilities, `no-new-privileges` and no sudo. The guard tests pass 46 of 46, and a live command was blocked. Secrets are never mounted into a session. The outbox is mounted only into the after-step, which skips symlinks (PR #20, `tests/test_agent_session.py`). |
 | 7 | **Scouting unaffected:** sweeps, digests and backups on schedule | **Pass** | WorkBC sweeps worked for 10 of 10 terms in every run from 11-11 to 11-28 (#88–#126 included), with one digest each day. Every nightly backup checked was ok, with `restore check ok`. The Workday problem only affects enrichment: those postings still come in from WorkBC, without the employer's description. |
 
-**Phase 3: 6 of 7 criteria met.** Criterion 1 was met on 11-08, then lost to Workday refusing
-the box. Whether to call Phase 3 done is Russell's decision (see the end).
+**Phase 3: done (2026-11-29)**, with 6 of 7 criteria met. Criterion 1 was met on 11-08, then
+lost to Workday refusing the box. Russell closed the phase with Workday as a watch item (see the
+end).
 
 ## Workday
 
@@ -67,12 +68,15 @@ the box. Whether to call Phase 3 done is Russell's decision (see the end).
   - Rejecting a repair branch still has no mechanism (the box never runs git on the agent's
     repo). Build one the first time it's needed.
 
-## Decision for Russell
+## Decision (2026-11-29)
 
-1. **Close Phase 3 now** with criterion 1 recorded as not met for an outside reason. Workday
-   stays a watch item: PR #41 keeps probing once a day, and coverage comes back on its own if
-   Workday lets the box in again. *Claude's recommendation:* the phase's point (the agent
-   adds, repairs and tunes sources inside its rules and budget) is shown by criteria 2–7, and
-   by the agent's own diagnosis of the Workday volume.
-2. **Keep Phase 3 open** until two enrich runs have every Workday board ok and coverage is back
-   to 80% or more.
+Russell closed Phase 3 with criterion 1 recorded as not met for an outside reason. The phase's
+point, that the agent adds, repairs and tunes sources inside its rules and budget, is shown by
+criteria 2–7, and by the agent's own diagnosis of the Workday volume.
+
+Workday stays a watch item. PR #41 keeps probing once a day, and coverage comes back on its own
+if Workday lets the box in again. Coverage query:
+
+```bash
+docker compose --profile scout exec -T db psql -U scout_reader -d scout -c "SELECT coalesce(ats_board, 'TOTAL') AS board, count(*) AS workbc_postings, count(description) AS with_description FROM scout.postings WHERE found_via = 'workbc' AND ats = 'workday' AND status = 'active' GROUP BY ROLLUP (ats_board) ORDER BY ats_board NULLS LAST;"
+```
