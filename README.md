@@ -23,7 +23,8 @@ Docker, database server, or API key; the Chromium and live WorkBC labs are opt-i
 | 1 | Scouting slice: WorkBC job board search, Postgres, Ashby/Greenhouse/Lever enrichment, dedupe, trust scoring (zero tokens) | **done** (2026-10-31): 175 postings, 25 job boards, all exit criteria met ([results](docs/phase1-results.md), [box setup §12–15](docs/box-setup.md#12-database-phase-1-box-once)) |
 | 2 | Scout runtime, daily digest, WSL2 sync, backups | **done** (2026-11-07): a week unattended, 14/14 sweeps, 7 digests, 7 backups, sync to WSL2 ([results](docs/phase2-results.md), [plan](docs/phase2-plan.md), [box setup §16–18](docs/box-setup.md#16-running-on-its-own-timers-and-backups-phase-2-box)) |
 | 3 | The agent takes over (sessions on a timer, locked rules, local git repo, reviewed PRs) | **done** (2026-11-29): 6 of 7 criteria met. Amazon source, repair by timer, a week on the timer, about $2/month, still safe; Workday coverage lost to Workday's rate limiting and kept as a watch item ([results](docs/phase3-results.md), [plan](docs/phase3-plan.md)) |
-| 4–5 | Discovery and long-run hardening | |
+| 4 | Discovery and coverage: wider matching measured against your labels, then more agent-built sources | planned ([plan](docs/phase4-plan.md)) |
+| 5 | Long-run hardening | |
 
 The crawl4ai scaffold below (devcontainer, `src/scout`, sample extraction) is where the Phase 1
 code goes. Phase 1 itself doesn't need a browser: WorkBC and the ATS boards return JSON.
