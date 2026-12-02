@@ -107,7 +107,9 @@ switch the digest over and drop the dead explore terms.
   (Amazon): robots.txt first, search per term limited to the area, synthetic fixtures, and
   read-only requests at most 1 per second.
 - **4.6 Task 0005:** the next largest group not covered on the day (Workable, 9 postings, on
-  11-01; to be re-counted from `boards.csv`).
+  11-01; to be re-counted from `boards.csv`). Re-counted 2026-12-02: Workable 6, Oracle 9, the
+  health authorities 11, or a generic JSON-LD reader for the long tail of employer sites;
+  see [phase5-plan.md](phase5-plan.md) §4.
 - Before 4.5, carry-overs from Phase 3:
   - update the rules wording for `repair_sources` (a rules version bump and reinstall);
   - add a way to close a rejected agent branch (a list on `main` that the before-step
@@ -152,5 +154,7 @@ The carry-overs, done along the way:
   rules can't reach §6).
 - Paid search and scraping tools.
 - Any way around Workday's rate limiting. Workday stays a watch item from Phase 3.
-- Phase 5 hardening: the restore test from WSL2, a rebuild on a new box, and reviewing
-  flagged listings.
+- The requirements report: Phase 5 ([phase5-plan.md](phase5-plan.md)). Its §4 lists the
+  Phase 4 steps that help it (4.6's target, domain terms, the Greenhouse gap).
+- Long-run hardening (Phase 6): the restore test from WSL2, a rebuild on a new box, and
+  reviewing flagged listings.

@@ -542,7 +542,13 @@ sources built by the agent. Paid tools stay deferred.
 
 New sources found and investigated by the agent; wider matching for similar jobs that the title list misses; scouting-tool decisions applied (Firecrawl/Tavily or alternatives).
 
-### Phase 5 — Long-run hardening
+### Phase 5 — Requirements report
+
+**Planned (2026-12-02):** [phase5-plan.md](phase5-plan.md). A report, run by hand each quarter,
+on what the jobs Scout finds ask for: years of experience, skills and tools, and domain. Rules
+only, zero tokens; only aggregates leave the box. Built after Phase 4; results by 2027-03-15.
+
+### Phase 6 — Long-run hardening
 
 Restore test from WSL2 backups, rebuild-on-new-box test, review of flagged listings and stopped sessions.
 
@@ -681,6 +687,16 @@ SSH: key-only login for `shaw2012`, LAN-only firewall, fixed address. A separate
   workarounds.
 - Agent repair sessions don't start for rate limiting (HTTP 429), and a new repair waits while
   one is waiting for review.
+
+### Decisions log (2026-12-02) — requirements report
+
+- A new Phase 5, the requirements report ([phase5-plan.md](phase5-plan.md)); long-run hardening
+  becomes Phase 6. It needs Phase 4's relevance rules, labels and new sources, so it comes after
+  Phase 4 rather than inside it.
+- Rules only, zero tokens; run by hand each quarter. Postings stay on the box; the results show
+  counts, rates and group sizes only.
+- 40% of jobs seen so far have a description, and almost none of the employer-site jobs do.
+  Task 4.6 is re-chosen with that in mind when it starts.
 
 ### First milestone
 
