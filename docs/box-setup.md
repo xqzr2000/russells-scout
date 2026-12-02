@@ -495,7 +495,7 @@ Only one sweep or enrichment runs at a time. If you start one by hand while a ti
 running, yours prints "Another sweep or enrichment is running; this one is skipped." Raw WorkBC
 responses in `/srv/scout/logs/workbc` older than 30 days are deleted after each sweep.
 
-To restore a backup (not needed day to day; a full restore drill is a Phase 5 task):
+To restore a backup (not needed day to day; a full restore drill is a Phase 6 task):
 `docker compose --profile scout exec -T db pg_restore -U postgres -d scout --clean --if-exists < /srv/scout/backups/scout-<time>.dump`.
 It replaces what's in the database with the backup's contents.
 
