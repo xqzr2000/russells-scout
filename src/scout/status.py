@@ -42,7 +42,7 @@ def run(out=print, limit: int = 10) -> int:
         )
         relevant = one(
             "SELECT count(*) FROM postings WHERE status = 'active'"
-            " AND area IN ('metro', 'remote') AND match_quality = 'exact'"
+            " AND area IN ('metro', 'remote') AND relevance = 'strong'"
         )[0]
         new7 = one("SELECT count(*) FROM v_new_relevant_7d")[0]
         review = one("SELECT count(*) FROM v_review")[0]
@@ -66,7 +66,9 @@ def run(out=print, limit: int = 10) -> int:
 
         out("== postings")
         out(f"  active {active} (WorkBC {workbc}, found on job boards {boards}); removed {removed}")
-        out(f"  relevant now (Metro Vancouver or remote, strong title match): {relevant}")
+        out(
+            f"  relevant now (Metro Vancouver or remote, strong by the relevance rules): {relevant}"
+        )
         out(f"  new in the last 7 days: {new7}   possible matches to review: {review}")
         out("  by area: " + (", ".join(f"{a} {n}" for a, n in areas) or "-"))
         out(f"  with job-board details: {enriched} (with pay {with_pay})")

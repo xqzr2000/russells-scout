@@ -614,7 +614,8 @@ def test_scout_sweep_saves_then_enriches(clean_db):
     assert "WorkBC postings matched on their boards: 4" in text
     assert "from boards: new 3" in text
     with db.connect("reader") as c:
-        assert c.execute("SELECT count(*) FROM v_new_relevant_7d").fetchone()[0] == 7
+        # The board-only "Machine Learning Engineer" is a possible match under the rules.
+        assert c.execute("SELECT count(*) FROM v_new_relevant_7d").fetchone()[0] == 6
 
 
 @needs_db

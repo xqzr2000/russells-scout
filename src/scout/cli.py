@@ -141,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
     p_label.add_argument("--limit", type=int, metavar="N", help="at most N postings this time")
     p_label.add_argument(
         "--group",
-        choices=["strong", "possible", "explore", "removed"],
+        choices=["strong", "possible", "no", "removed"],
         help="only this group (default: every group, in that order)",
     )
 

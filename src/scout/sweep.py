@@ -29,7 +29,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from scout import config, db, enrich, store, trust
-from scout.pipeline import dupes
+from scout.pipeline import dupes, relevance
 from scout.pipeline.record import PostingRecord, build
 from scout.sources import workbc
 
@@ -137,6 +137,7 @@ def summarize(
     out=print,
     replayed: bool = False,
     explore: tuple[str, ...] = (),
+    rules: relevance.Rules | None = None,
 ) -> None:
     out(f"{'term':26} {'outcome':10} {'count':>5} {'got':>5} {'pages':>5}  note")
     for t in result.terms:
@@ -163,15 +164,17 @@ def summarize(
         out("  not Metro Vancouver or remote: " + _counts(elsewhere))
 
     near = [r for r in records if r.area in ("metro", "remote")]
+    rules = rules or relevance.load()
+    verdicts = {id(r): relevance.judge(r.title, None, rules).relevance for r in near}
     out("")
-    out(f"== title match (Metro Vancouver or remote: {len(near)})")
-    out("  " + _counts(Counter(r.match_quality for r in near)))
-    out(f"  relevant (strong match, right place): {sum(r.relevant for r in records)}")
-    loose = [r for r in near if r.match_quality == "loose"]
-    for r in loose[:12]:
+    out(f"== relevance rules, titles only (Metro Vancouver or remote: {len(near)})")
+    out("  " + _counts(Counter(verdicts.values())))
+    out(f"  relevant (strong, right place): {sum(v == 'strong' for v in verdicts.values())}")
+    possible = [r for r in near if verdicts[id(r)] == "possible"]
+    for r in possible[:12]:
         out(f"  possible: {r.title} | {r.employer_name}")
-    if len(loose) > 12:
-        out(f"  … and {len(loose) - 12} more possible matches")
+    if len(possible) > 12:
+        out(f"  … and {len(possible) - 12} more possible matches")
 
     _explore_section(result, records, explore, out)
 
@@ -249,6 +252,7 @@ def run(
         return 2
     try:
         cfg = config.load()
+        rules = relevance.load()
     except config.ConfigError as e:
         out(f"ERROR: {e}")
         return 1
@@ -303,7 +307,7 @@ def run(
     )
     records = [build(job, result.matched_terms[jid], cfg) for jid, job in result.jobs.items()]
     out("")
-    summarize(result, records, out, replayed=bool(replay), explore=cfg.explore_terms)
+    summarize(result, records, out, replayed=bool(replay), explore=cfg.explore_terms, rules=rules)
     if raw_dir is not None:
         pruned = prune_raw(raw_dir.parent)
         if pruned:

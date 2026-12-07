@@ -30,11 +30,11 @@ def job(n, title, city="Vancouver"):
 JOBS = {
     "data scientist": [
         job(1, "Data Scientist"),  # strong
-        job(2, "Scientist, Data Platform"),  # possible: the words, not the phrase
+        job(2, "AI Platform Lead"),  # possible: a weaker role
         job(3, "Data Scientist (Okanagan)", city="Kelowna"),  # outside the area: never asked
         job(4, "Senior Data Scientist"),  # strong, then closed: removed
     ],
-    "statistician": [job(5, "Statistician II")],  # explore only
+    "statistician": [job(5, "Payroll Coordinator")],  # the rules say no
 }
 
 
@@ -67,7 +67,7 @@ def conn():
         c.execute("UPDATE postings SET status = 'removed' WHERE title = 'Senior Data Scientist'")
         c.execute(
             "UPDATE postings SET description = 'Build models in Python.'"
-            " WHERE title = 'Statistician II'"
+            " WHERE title = 'AI Platform Lead'"
         )
         yield c
 
@@ -100,15 +100,15 @@ def test_queue_order_and_labels(conn):
     assert "4 posting(s) to label" in text  # Kelowna is never asked
     order = [line.split("  ", 1)[1].strip() for line in lines if line.startswith("  ") and
              lines[lines.index(line) - 1].startswith("[")]  # fmt: skip
-    assert order == ["Data Scientist", "Scientist, Data Platform", "Statistician II",
+    assert order == ["Data Scientist", "AI Platform Lead", "Payroll Coordinator",
                      "Senior Data Scientist"]  # fmt: skip
-    assert "[3/4] explore" in text and "[4/4] removed" in text
+    assert "[3/4] no" in text and "[4/4] removed" in text
     assert "Build models in Python." in text  # the description, when there is one
     assert done == {"yes": 1, "no": 1, "maybe": 1}
     assert labels(conn) == [
+        ("AI Platform Lead", "no", "not a data role"),
         ("Data Scientist", "yes", None),
-        ("Scientist, Data Platform", "no", "not a data role"),
-        ("Statistician II", "maybe", None),
+        ("Payroll Coordinator", "maybe", None),
     ]
     # The next sitting only offers what's left.
     lines.clear()
@@ -123,7 +123,7 @@ def test_skip_undo_and_bad_input(conn):
     text = "\n".join(lines)
     assert "type y, m or n" in text and "undone: #" in text
     # Skipped the first; labelled the second yes, undid it, then labelled it no.
-    assert labels(conn) == [("Scientist, Data Platform", "no", None)]
+    assert labels(conn) == [("AI Platform Lead", "no", None)]
 
 
 @needs_db
@@ -133,8 +133,8 @@ def test_stats(conn):
     table = label.stats(conn, CFG, out=lines.append)
     assert table["strong"] == {"yes": 1}
     assert table["possible"] == {"no": 1}
-    assert table["explore"] == {"unlabelled": 1} and table["removed"] == {"unlabelled": 1}
-    assert "labelled: 2 (target 150, at least 30 from explore)" in "\n".join(lines)
+    assert table["no"] == {"unlabelled": 1} and table["removed"] == {"unlabelled": 1}
+    assert "labelled: 2" in "\n".join(lines)
 
 
 @needs_db
@@ -151,22 +151,22 @@ def test_a_label_covers_every_copy_of_the_same_job(conn):
     ids = dict(conn.execute("SELECT title, id FROM postings").fetchall())
     conn.execute(
         "UPDATE postings SET dup_group_id = %s WHERE id IN (%s, %s)",
-        (ids["Data Scientist"], ids["Data Scientist"], ids["Scientist, Data Platform"]),
+        (ids["Data Scientist"], ids["Data Scientist"], ids["AI Platform Lead"]),
     )
     lines: list[str] = []
     label.label(conn, CFG, ask=answers("y", "q"), out=lines.append)
     text = "\n".join(lines)
-    assert f"also for the same job: #{ids['Scientist, Data Platform']}" in text
+    assert f"also for the same job: #{ids['AI Platform Lead']}" in text
     assert labels(conn) == [
+        ("AI Platform Lead", "yes", f"same job as #{ids['Data Scientist']}"),
         ("Data Scientist", "yes", None),
-        ("Scientist, Data Platform", "yes", f"same job as #{ids['Data Scientist']}"),
     ]
     # The copy isn't asked again, now or next time; stats count jobs, not copies.
-    assert "[2/4]" not in text and "[3/4] explore" in text  # the copy (2nd) is passed over
+    assert "[2/4]" not in text and "[3/4] no" in text  # the copy (2nd) is passed over
     out: list[str] = []
     table = label.stats(conn, CFG, out=out.append)
     assert table["strong"]["yes"] == 1 and "yes" not in table.get("possible", {})
-    assert "labelled: 1 (target 150, at least 30 from explore); plus 1 copies" in "\n".join(out)
+    assert "labelled: 1; plus 1 copies" in "\n".join(out)
     lines.clear()
     label.label(conn, CFG, ask=answers("q"), out=lines.append)
     assert "2 posting(s) to label" in lines[0]
@@ -177,7 +177,7 @@ def test_undo_removes_the_copies_too(conn):
     ids = dict(conn.execute("SELECT title, id FROM postings").fetchall())
     conn.execute(
         "UPDATE postings SET dup_group_id = %s WHERE id IN (%s, %s)",
-        (ids["Data Scientist"], ids["Data Scientist"], ids["Scientist, Data Platform"]),
+        (ids["Data Scientist"], ids["Data Scientist"], ids["AI Platform Lead"]),
     )
     lines: list[str] = []
     label.label(conn, CFG, ask=answers("y", "u", "q"), out=lines.append)
@@ -187,13 +187,13 @@ def test_undo_removes_the_copies_too(conn):
 
 @needs_db
 def test_one_group_only(conn):
-    assert [r["title"] for r in label.queue(conn, CFG, "explore")] == ["Statistician II"]
+    assert [r["title"] for r in label.queue(conn, CFG, "no")] == ["Payroll Coordinator"]
     assert [r["title"] for r in label.queue(conn, CFG, "removed")] == ["Senior Data Scientist"]
     assert len(label.queue(conn, CFG)) == 4
     lines: list[str] = []
-    label.label(conn, CFG, ask=answers("y"), out=lines.append, group="explore")
+    label.label(conn, CFG, ask=answers("y"), out=lines.append, group="no")
     assert "1 posting(s) to label" in lines[0]
-    assert labels(conn) == [("Statistician II", "yes", None)]
+    assert labels(conn) == [("Payroll Coordinator", "yes", None)]
     with pytest.raises(ValueError):
         label.queue(conn, CFG, "nonsense")
 
@@ -203,18 +203,18 @@ def test_record_and_undo_for_the_phone_page(conn):
     ids = dict(conn.execute("SELECT title, id FROM postings").fetchall())
     conn.execute(
         "UPDATE postings SET dup_group_id = %s WHERE id IN (%s, %s)",
-        (ids["Data Scientist"], ids["Data Scientist"], ids["Scientist, Data Platform"]),
+        (ids["Data Scientist"], ids["Data Scientist"], ids["AI Platform Lead"]),
     )
     first = label.queue(conn, CFG)[0]
     assert first["title"] == "Data Scientist"
     copies = label.record(conn, first, "no", "  sales, not data  ")
-    assert copies == [ids["Scientist, Data Platform"]]
-    assert labels(conn)[0] == ("Data Scientist", "no", "sales, not data")
+    assert copies == [ids["AI Platform Lead"]]
+    assert labels(conn)[1] == ("Data Scientist", "no", "sales, not data")
     # Both copies are out of the queue; a second answer replaces the first.
-    assert [r["title"] for r in label.queue(conn, CFG)] == ["Statistician II",
+    assert [r["title"] for r in label.queue(conn, CFG)] == ["Payroll Coordinator",
                                                            "Senior Data Scientist"]  # fmt: skip
     label.record(conn, first, "yes", "")
-    assert labels(conn)[0] == ("Data Scientist", "yes", None)
+    assert labels(conn)[1] == ("Data Scientist", "yes", None)
     label.undo(conn, [first["id"], *copies])
     assert labels(conn) == []
     with pytest.raises(ValueError):
@@ -225,12 +225,13 @@ def test_record_and_undo_for_the_phone_page(conn):
 def test_a_saved_sweep_gets_relevance(conn):
     rows = dict(conn.execute("SELECT title, relevance FROM postings").fetchall())
     assert rows["Data Scientist"] == "strong"
-    assert rows["Statistician II"] == "possible"  # a weaker role
+    assert rows["AI Platform Lead"] == "possible"  # a weaker role
+    assert rows["Payroll Coordinator"] == "no"
     reasons = conn.execute(
         "SELECT relevance_reasons FROM postings WHERE title = 'Data Scientist'"
     ).fetchone()[0]
     assert reasons == ["role: data scientist"]
-    # The fixture gave Statistician II a description after the save: one change, its reasons.
+    # The fixture gave AI Platform Lead a description after the save: one change, its reasons.
     counts, changed = relevance.rescore(conn)
     assert changed == 1 and sum(counts.values()) == 5
     assert relevance.rescore(conn)[1] == 0  # then nothing left to write
@@ -238,25 +239,28 @@ def test_a_saved_sweep_gets_relevance(conn):
 
 @needs_db
 def test_report_scores_the_rules_against_the_labels(conn):
-    label.label(conn, CFG, ask=answers("y", "n made-up reason", "m", "y"), out=lambda _l: None)
+    label.label(conn, CFG, ask=answers("n made-up reason", "y", "y", "y"), out=lambda _l: None)
     lines: list[str] = []
     res = label.report(conn, CFG, out=lines.append)
     text = "\n".join(lines)
-    # Strong: Data Scientist (yes), Scientist, Data Platform (no), Senior Data Scientist (yes).
-    assert res["strong"] == 3 and res["yes"] == 2
-    assert "precision: 67% of strong are yes (maybe = half; n=3): NOT met (target 90%)" in text
-    assert "coverage:  100% of yes are strong or possible (n=2): met" in text
-    assert "== Strong, but you said no (1)" in text
-    assert "Scientist, Data Platform" in text and "[your note: made-up reason]" in text
-    # Term yields: Kelowna is outside the area; the explore term found no yes.
+    # Strong: Data Scientist (no), Senior Data Scientist (yes). Yes: AI Platform Lead
+    # (possible), Payroll Coordinator (no), Senior Data Scientist (strong).
+    assert res["strong"] == 2 and res["yes"] == 3
+    assert "precision: 50% of strong are yes (maybe = half; n=2): NOT met (target 90%)" in text
+    assert "coverage:  67% of yes are strong or possible (n=3): NOT met (target 90%)" in text
+    assert "== You said yes, the rules say no (1)" in text
+    assert "== Strong, but you said no (1)" in text and "[your note: made-up reason]" in text
+    assert "== You said yes, the rules say possible (1)" in text
+    # Term yields: Kelowna is outside the area; configured explore terms found nothing here.
     assert any(line.split()[:6] == ["data", "scientist", "3", "3", "2", "2"] for line in lines)
     dead = next(line for line in lines if "explore terms with no yes so far" in line)
-    assert "statistician" in dead and "data scientist" not in dead
+    assert "analytics" in dead and "data scientist" not in dead
     # A rules file edit shows at once, without writing anything.
     strict = relevance.parse(
         {
             **json.loads((REPO / "config" / "relevance.json").read_text()),
-            "no": ["platform"],
+            "no": ["senior"],
         }  # fmt: skip
     )
-    assert label.report(conn, CFG, strict, out=lambda _l: None)["precision"] == 2
+    res = label.report(conn, CFG, strict, out=lambda _l: None)
+    assert (res["strong"], res["precision"]) == (1, 0)

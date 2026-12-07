@@ -809,6 +809,8 @@ and your label disagree (with the rules' reasons and your note), and each search
 To tune: edit `config/relevance.json` on GitHub, pull, `docker compose --profile scout build
 scout`, then run the report again. `docker compose --profile scout run --rm scout relevance`
 applies the rules to every posting at once (sweeps and enrichment do it anyway after each run).
+Since 2026-12-07 the digest, `scout status`, the views and the label queue's groups use these
+verdicts; `scout label --stats` is the rules' live score.
 
 ---
 
