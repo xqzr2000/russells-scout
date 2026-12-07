@@ -32,7 +32,7 @@ from psycopg.types.json import Jsonb
 
 from scout import trust
 from scout.config import SearchConfig
-from scout.pipeline import dupes
+from scout.pipeline import dupes, relevance
 from scout.pipeline.record import PostingRecord
 from scout.sources.workbc import SweepResult
 
@@ -281,6 +281,7 @@ def save_sweep(
             )
         regroup(conn, stats)
         stats.suspicious, _ = trust.rescore(conn)
+        relevance.rescore(conn)
         conn.execute("UPDATE scout_runs SET finished_at = now() WHERE id = %s", (run_id,))
     return stats
 

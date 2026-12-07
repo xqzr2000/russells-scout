@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from scout import config, db, label, store
+from scout.pipeline import relevance
 from scout.pipeline.record import build
 from scout.sources import workbc
 
@@ -218,3 +219,44 @@ def test_record_and_undo_for_the_phone_page(conn):
     assert labels(conn) == []
     with pytest.raises(ValueError):
         label.record(conn, first, "y")
+
+
+@needs_db
+def test_a_saved_sweep_gets_relevance(conn):
+    rows = dict(conn.execute("SELECT title, relevance FROM postings").fetchall())
+    assert rows["Data Scientist"] == "strong"
+    assert rows["Statistician II"] == "possible"  # a weaker role
+    reasons = conn.execute(
+        "SELECT relevance_reasons FROM postings WHERE title = 'Data Scientist'"
+    ).fetchone()[0]
+    assert reasons == ["role: data scientist"]
+    # The fixture gave Statistician II a description after the save: one change, its reasons.
+    counts, changed = relevance.rescore(conn)
+    assert changed == 1 and sum(counts.values()) == 5
+    assert relevance.rescore(conn)[1] == 0  # then nothing left to write
+
+
+@needs_db
+def test_report_scores_the_rules_against_the_labels(conn):
+    label.label(conn, CFG, ask=answers("y", "n made-up reason", "m", "y"), out=lambda _l: None)
+    lines: list[str] = []
+    res = label.report(conn, CFG, out=lines.append)
+    text = "\n".join(lines)
+    # Strong: Data Scientist (yes), Scientist, Data Platform (no), Senior Data Scientist (yes).
+    assert res["strong"] == 3 and res["yes"] == 2
+    assert "precision: 67% of strong are yes (maybe = half; n=3): NOT met (target 90%)" in text
+    assert "coverage:  100% of yes are strong or possible (n=2): met" in text
+    assert "== Strong, but you said no (1)" in text
+    assert "Scientist, Data Platform" in text and "[your note: made-up reason]" in text
+    # Term yields: Kelowna is outside the area; the explore term found no yes.
+    assert any(line.split()[:6] == ["data", "scientist", "3", "3", "2", "2"] for line in lines)
+    dead = next(line for line in lines if "explore terms with no yes so far" in line)
+    assert "statistician" in dead and "data scientist" not in dead
+    # A rules file edit shows at once, without writing anything.
+    strict = relevance.parse(
+        {
+            **json.loads((REPO / "config" / "relevance.json").read_text()),
+            "no": ["platform"],
+        }  # fmt: skip
+    )
+    assert label.report(conn, CFG, strict, out=lambda _l: None)["precision"] == 2

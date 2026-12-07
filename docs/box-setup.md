@@ -794,6 +794,22 @@ running and prints the address again.
   labels are saved; only this visit's skips are forgotten.
 - After a `git pull`, the next `start` rebuilds the image if the code changed.
 
+## 21. Relevance rules (Phase 4, box)
+
+Which postings are strong, possible or no now comes from rules in `config/relevance.json`,
+scored against your labels. To see how they do:
+
+```bash
+cd /srv/scout/code
+docker compose --profile scout run --rm scout label --report
+```
+
+It prints the precision and coverage against the plan's targets, every posting where the rules
+and your label disagree (with the rules' reasons and your note), and each search term's yield.
+To tune: edit `config/relevance.json` on GitHub, pull, `docker compose --profile scout build
+scout`, then run the report again. `docker compose --profile scout run --rm scout relevance`
+applies the rules to every posting at once (sweeps and enrichment do it anyway after each run).
+
 ---
 
 ## Updating
