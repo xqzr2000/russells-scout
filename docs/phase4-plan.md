@@ -79,6 +79,9 @@ Scouting still uses zero tokens, and paid tools stay deferred (decided 2026-11-2
 - It offers postings in a set order: the current strong ones, then the possible ones, then
   the ones found by explore terms, then a sample of recently removed ones. About 150 labels
   take roughly 20–30 minutes, and can be done in several sittings.
+- Added 2026-12-07: the same queue as a phone page (`notebooks/label_app.py`, marimo, served
+  on the home network by `ops/label-app.sh`; box-setup §20), with a group picker.
+  `scout label --group explore` does the same in the terminal.
 
 **4.3 Relevance rules.**
 - Replace the exact/loose test with a small scored rule set in `pipeline/relevance.py`:

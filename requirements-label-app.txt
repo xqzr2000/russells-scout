@@ -1,0 +1,4 @@
+# The phone labelling page (Phase 4, task 4.3): marimo on top of the runtime image.
+# Used by the Dockerfile's `label-app` stage only. Bump deliberately, then
+# `ops/label-app.sh start` rebuilds it.
+marimo==0.26.1

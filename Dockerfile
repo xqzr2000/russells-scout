@@ -7,6 +7,8 @@
 #   runtime - slim Python + Postgres driver + our code, no browser. The `scout` service
 #             on the box (compose profile "scout"): `scout db ...` now, the WorkBC
 #             sweep next. Built separately from base, so it stays small.
+#   label-app - runtime + marimo: the phone labelling page (compose profile "label"),
+#             started and stopped by ops/label-app.sh.
 #
 # Same base image family as upstream crawl4ai's own Dockerfile (Debian bookworm, Python 3.12).
 
@@ -87,3 +89,18 @@ USER 10002
 WORKDIR /app
 ENTRYPOINT ["scout"]
 CMD ["--help"]
+
+
+FROM runtime AS label-app
+
+USER root
+COPY requirements-label-app.txt /tmp/requirements-label-app.txt
+RUN pip install -r /tmp/requirements-label-app.txt
+COPY notebooks/label_app.py /app/notebooks/label_app.py
+
+USER 10002
+# marimo keeps its config and logs under HOME; the container's only writable place is /tmp.
+ENV HOME=/tmp
+ENTRYPOINT []
+CMD ["marimo", "run", "/app/notebooks/label_app.py", "--host", "0.0.0.0", "--port", "2718", \
+     "--headless", "--no-sandbox"]

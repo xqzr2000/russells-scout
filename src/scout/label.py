@@ -13,7 +13,10 @@ yet:
 
 At each posting, type y, m or n (optionally followed by a note: `n hardware, not data`),
 s to skip it for now, u to undo the last label, or q to stop. Labelling can be spread over
-several sittings; `--stats` shows how far you are.
+several sittings; `--stats` shows how far you are. `--group explore` offers one group only.
+
+The same queue, save and undo are behind the phone page too (`notebooks/label_app.py`, a
+marimo app the box serves on the home network: `ops/label-app.sh start`).
 
 The same job is often saved twice: from WorkBC, and again from the employer's job board.
 Those share a `dup_group_id`, and a label is copied to the other postings of its group
@@ -55,7 +58,7 @@ SELECT * FROM (
   LEFT JOIN labels l ON l.posting_id = p.id
   WHERE l.posting_id IS NULL
 ) q
-WHERE grp IS NOT NULL
+WHERE grp IS NOT NULL AND (%(grp)s::int IS NULL OR grp = %(grp)s::int)
 ORDER BY grp, first_seen_at DESC, id DESC
 """
 
@@ -72,6 +75,57 @@ WHERE p.dup_group_id = %(group)s AND p.id <> %(id)s
 ON CONFLICT (posting_id) DO NOTHING
 RETURNING posting_id
 """
+
+
+COLUMNS = (
+    "id", "grp", "title", "employer", "city", "area", "workplace", "matched_terms",
+    "jump_url", "description", "trust_score", "found_via", "first_seen_at", "dup_group_id",
+)  # fmt: skip
+
+
+def group_number(name: str | None) -> int | None:
+    """'explore' -> 3; None (every group, in order) -> None."""
+    if name is None:
+        return None
+    for n, g in GROUPS.items():
+        if g == name:
+            return n
+    raise ValueError(f"unknown group {name!r}; expected one of {', '.join(GROUPS.values())}")
+
+
+def queue(conn, cfg: config.SearchConfig, group: str | None = None) -> list[dict]:
+    """The postings still to label, in the fixed order (one group, if given)."""
+    rows = conn.execute(
+        QUEUE_SQL, {"explore": list(cfg.explore_terms), "grp": group_number(group)}
+    ).fetchall()
+    return [dict(zip(COLUMNS, r, strict=True)) for r in rows]
+
+
+def record(conn, row: dict, answer: str, note: str | None = None) -> list[int]:
+    """Save one label (replacing an earlier one) and copy it to the rest of the job's dup
+    group. Returns the ids of the copies made."""
+    if answer not in ANSWERS.values():
+        raise ValueError(f"label must be yes, maybe or no, not {answer!r}")
+    note = (note or "").strip()[:NOTE_MAX] or None
+    conn.execute(
+        "INSERT INTO labels (posting_id, label, note) VALUES (%s, %s, %s)"
+        " ON CONFLICT (posting_id) DO UPDATE"
+        " SET label = EXCLUDED.label, note = EXCLUDED.note, labelled_at = now()",
+        (row["id"], answer, note),
+    )
+    if row["dup_group_id"] is None:
+        return []
+    cur = conn.execute(
+        COPY_SQL,
+        {"label": answer, "note": f"{COPY_NOTE}{row['id']}", "group": row["dup_group_id"],
+         "id": row["id"]},
+    )  # fmt: skip
+    return [r[0] for r in cur]
+
+
+def undo(conn, ids: list[int]) -> None:
+    """Remove labels: a posting's own and the copies `record` made for it."""
+    conn.execute("DELETE FROM labels WHERE posting_id = ANY(%s)", (list(ids),))
 
 
 def _show(row: dict, n: int, total: int, out) -> None:
@@ -109,27 +163,23 @@ def label(
     ask: Callable[[str], str] = input,
     out=print,
     limit: int | None = None,
+    group: str | None = None,
 ) -> Counter:
     """The interactive loop. Returns what was recorded this sitting."""
-    rows = conn.execute(QUEUE_SQL, {"explore": list(cfg.explore_terms)}).fetchall()
-    cols = [
-        "id", "grp", "title", "employer", "city", "area", "workplace", "matched_terms",
-        "jump_url", "description", "trust_score", "found_via", "first_seen_at", "dup_group_id",
-    ]  # fmt: skip
-    queue = [dict(zip(cols, r, strict=True)) for r in rows]
+    todo = queue(conn, cfg, group)
     if limit:
-        queue = queue[:limit]
+        todo = todo[:limit]
     done: Counter = Counter()
     history: list[tuple[int, list[int]]] = []  # queue index, copies made
     labelled: set[int] = set()  # this sitting, copies included
-    out(f"{len(queue)} posting(s) to label. y / m / n [note], s skip, u undo, q quit.")
+    out(f"{len(todo)} posting(s) to label. y / m / n [note], s skip, u undo, q quit.")
     i = 0
-    while i < len(queue):
-        row = queue[i]
+    while i < len(todo):
+        row = todo[i]
         if row["id"] in labelled:  # a copy of a job labelled earlier in this sitting
             i += 1
             continue
-        _show(row, i + 1, len(queue), out)
+        _show(row, i + 1, len(todo), out)
         try:
             answer, note = parse_answer(ask("  > "))
         except EOFError:
@@ -144,39 +194,18 @@ def label(
                 out("  nothing to undo")
                 continue
             last, copies = history.pop()
-            ids = [queue[last]["id"], *copies]
-            conn.execute("DELETE FROM labels WHERE posting_id = ANY(%s)", (ids,))
+            ids = [todo[last]["id"], *copies]
+            undo(conn, ids)
             labelled.difference_update(ids)
-            out(
-                f"  undone: #{queue[last]['id']}" + (f" (and {len(copies)} copy)" if copies else "")
-            )
+            out(f"  undone: #{todo[last]['id']}" + (f" (and {len(copies)} copy)" if copies else ""))
             i = last
             continue
         if answer not in ANSWERS.values():
             out("  type y, m or n (a note may follow), s, u or q")
             continue
-        conn.execute(
-            "INSERT INTO labels (posting_id, label, note) VALUES (%s, %s, %s)"
-            " ON CONFLICT (posting_id) DO UPDATE"
-            " SET label = EXCLUDED.label, note = EXCLUDED.note, labelled_at = now()",
-            (row["id"], answer, note),
-        )
-        copies: list[int] = []
-        if row["dup_group_id"] is not None:
-            copies = [
-                r[0]
-                for r in conn.execute(
-                    COPY_SQL,
-                    {
-                        "label": answer,
-                        "note": f"{COPY_NOTE}{row['id']}",
-                        "group": row["dup_group_id"],
-                        "id": row["id"],
-                    },
-                )  # fmt: skip
-            ]
-            if copies:
-                out(f"  also for the same job: {', '.join(f'#{c}' for c in copies)}")
+        copies = record(conn, row, answer, note)
+        if copies:
+            out(f"  also for the same job: {', '.join(f'#{c}' for c in copies)}")
         done[answer] += 1
         labelled.update([row["id"], *copies])
         history.append((i, copies))
@@ -209,7 +238,7 @@ def stats(conn, cfg: config.SearchConfig, out=print) -> dict:
     return table
 
 
-def run(show_stats: bool = False, limit: int | None = None) -> int:
+def run(show_stats: bool = False, limit: int | None = None, group: str | None = None) -> int:
     try:
         cfg = config.load()
         conn = db.connect("ingest", autocommit=True)
@@ -220,6 +249,6 @@ def run(show_stats: bool = False, limit: int | None = None) -> int:
         if show_stats:
             stats(conn, cfg)
         else:
-            label(conn, cfg, limit=limit)
+            label(conn, cfg, limit=limit, group=group)
             stats(conn, cfg)
     return 0

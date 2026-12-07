@@ -182,3 +182,39 @@ def test_undo_removes_the_copies_too(conn):
     label.label(conn, CFG, ask=answers("y", "u", "q"), out=lines.append)
     assert "(and 1 copy)" in "\n".join(lines)
     assert labels(conn) == []
+
+
+@needs_db
+def test_one_group_only(conn):
+    assert [r["title"] for r in label.queue(conn, CFG, "explore")] == ["Statistician II"]
+    assert [r["title"] for r in label.queue(conn, CFG, "removed")] == ["Senior Data Scientist"]
+    assert len(label.queue(conn, CFG)) == 4
+    lines: list[str] = []
+    label.label(conn, CFG, ask=answers("y"), out=lines.append, group="explore")
+    assert "1 posting(s) to label" in lines[0]
+    assert labels(conn) == [("Statistician II", "yes", None)]
+    with pytest.raises(ValueError):
+        label.queue(conn, CFG, "nonsense")
+
+
+@needs_db
+def test_record_and_undo_for_the_phone_page(conn):
+    ids = dict(conn.execute("SELECT title, id FROM postings").fetchall())
+    conn.execute(
+        "UPDATE postings SET dup_group_id = %s WHERE id IN (%s, %s)",
+        (ids["Data Scientist"], ids["Data Scientist"], ids["Scientist, Data Platform"]),
+    )
+    first = label.queue(conn, CFG)[0]
+    assert first["title"] == "Data Scientist"
+    copies = label.record(conn, first, "no", "  sales, not data  ")
+    assert copies == [ids["Scientist, Data Platform"]]
+    assert labels(conn)[0] == ("Data Scientist", "no", "sales, not data")
+    # Both copies are out of the queue; a second answer replaces the first.
+    assert [r["title"] for r in label.queue(conn, CFG)] == ["Statistician II",
+                                                           "Senior Data Scientist"]  # fmt: skip
+    label.record(conn, first, "yes", "")
+    assert labels(conn)[0] == ("Data Scientist", "yes", None)
+    label.undo(conn, [first["id"], *copies])
+    assert labels(conn) == []
+    with pytest.raises(ValueError):
+        label.record(conn, first, "y")

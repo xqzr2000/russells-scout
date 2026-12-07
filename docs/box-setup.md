@@ -766,6 +766,34 @@ To pause the agent without touching anything else:
 `sudo systemctl disable --now scout-agent.timer`. To turn it back on:
 `sudo ops/systemd/install.sh`.
 
+## 20. Labelling on your phone (Phase 4, box and phone)
+
+`scout label` as a page for the phone: one posting at a time, big Yes / Maybe / No buttons,
+an optional note, Skip and Undo, and a **Group** picker to go straight to, say, the explore
+postings. It saves to the same `labels` table, so the terminal and the phone can be mixed.
+Each tap is saved at once.
+
+```bash
+cd /srv/scout/code
+ops/label-app.sh start     # first time: makes the password, builds the image (a few minutes)
+```
+
+It prints an address like `http://10.0.0.181:2718/?access_token=…`. Open it in Safari on the
+iPhone while it's on the home Wi-Fi. The address carries the password, so bookmark it, or use
+Share → **Add to Home Screen** for an app icon. The numbers at the bottom show how far you are
+(labelled of 150, explore of 30).
+
+When you're done: `ops/label-app.sh stop`. `ops/label-app.sh status` shows whether it's
+running and prints the address again.
+
+- It only runs while you start it; nothing starts it on boot.
+- It's reachable from the home network only (the router keeps it off the internet) and asks
+  for the password. To change the password: `rm /srv/scout/secrets/label-app.env`, then stop
+  and start.
+- If the phone sleeps for more than 15 minutes the page reconnects with a fresh visit. Your
+  labels are saved; only this visit's skips are forgotten.
+- After a `git pull`, the next `start` rebuilds the image if the code changed.
+
 ---
 
 ## Updating
