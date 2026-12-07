@@ -15,6 +15,11 @@ At each posting, type y, m or n (optionally followed by a note: `n hardware, not
 s to skip it for now, u to undo the last label, or q to stop. Labelling can be spread over
 several sittings; `--stats` shows how far you are. `--group explore` offers one group only.
 
+`--report` (task 4.4) scores the relevance rules (config/relevance.json) against the labels:
+precision and coverage against the plan's targets, every disagreement with its reasons and
+your note, and each search term's yield. It judges with the rules as they are in the file, so
+an edit shows at once; it writes nothing.
+
 The same queue, save and undo are behind the phone page too (`notebooks/label_app.py`, a
 marimo app the box serves on the home network: `ops/label-app.sh start`).
 
@@ -238,15 +243,152 @@ def stats(conn, cfg: config.SearchConfig, out=print) -> dict:
     return table
 
 
-def run(show_stats: bool = False, limit: int | None = None, group: str | None = None) -> int:
+# --- task 4.4: the rules against the labels -------------------------------------------------
+
+TARGET_PRECISION = 0.90  # strong postings labelled yes (maybe = half), plan §6 item 2
+TARGET_COVERAGE = 0.90  # yes postings the rules call strong or possible, §6 item 3
+TARGET_STRONG_COVERAGE = 0.80  # yes postings the rules call strong
+
+# One row per labelled job: the posting labelled by hand (copies left out), once per dup group.
+REPORT_SQL = f"""
+SELECT DISTINCT ON (coalesce(p.dup_group_id, -p.id))
+       p.id, p.title, p.description, p.matched_terms, p.match_quality, l.label, l.note
+FROM postings p
+JOIN labels l ON l.posting_id = p.id
+WHERE p.area IN ('metro', 'remote')
+  AND (l.note IS NULL OR l.note NOT LIKE '{COPY_NOTE}%%')
+ORDER BY coalesce(p.dup_group_id, -p.id), l.labelled_at, p.id
+"""
+
+# Every job in the area (once per dup group) with the terms that found it, for term yields.
+TERMS_SQL = """
+SELECT coalesce(p.dup_group_id, -p.id) AS job,
+       array_agg(DISTINCT t) FILTER (WHERE t IS NOT NULL) AS terms,
+       bool_or(l.label = 'yes') AS yes, bool_or(l.label IS NOT NULL) AS labelled
+FROM postings p
+LEFT JOIN LATERAL unnest(p.matched_terms) AS t ON true
+LEFT JOIN labels l ON l.posting_id = p.id
+WHERE p.area IN ('metro', 'remote')
+GROUP BY 1
+"""
+
+
+def _rate(part: float, whole: int) -> str:
+    return f"{part / whole:.0%}" if whole else "-"
+
+
+def _check(value: float, whole: int, target: float) -> str:
+    if not whole:
+        return "no labels yet"
+    return "met" if value / whole >= target else f"NOT met (target {target:.0%})"
+
+
+def score(rows: list[dict], rules) -> dict:
+    """Judge each labelled job; the confusion table and the three rates."""
+    from scout.pipeline import relevance
+
+    table: Counter = Counter()
+    judged = []
+    for r in rows:
+        v = relevance.judge(r["title"], r["description"], rules)
+        table[(v.relevance, r["label"])] += 1
+        judged.append({**r, "relevance": v.relevance, "reasons": v.reasons})
+    strong = sum(table[("strong", lab)] for lab in ANSWERS.values())
+    yes = sum(table[(v, "yes")] for v in ("strong", "possible", "no"))
+    return {
+        "table": table,
+        "judged": judged,
+        "strong": strong,
+        "yes": yes,
+        "precision": table[("strong", "yes")] + table[("strong", "maybe")] / 2,
+        "coverage": table[("strong", "yes")] + table[("possible", "yes")],
+        "strong_coverage": table[("strong", "yes")],
+    }
+
+
+def report(conn, cfg: config.SearchConfig, rules=None, out=print) -> dict:
+    from scout.pipeline import relevance
+
+    rules = rules or relevance.load()
+    cols = ["id", "title", "description", "matched_terms", "match_quality", "label", "note"]
+    rows = [dict(zip(cols, r, strict=True)) for r in conn.execute(REPORT_SQL).fetchall()]
+    res = score(rows, rules)
+    t = res["table"]
+
+    out(f"Relevance rules ({rules.path.name}) against your labels: {len(rows)} jobs")
+    out("")
+    out(f"  {'rules say':10} {'yes':>5} {'maybe':>6} {'no':>5}")
+    for v in ("strong", "possible", "no"):
+        out(f"  {v:10} {t[(v, 'yes')]:>5} {t[(v, 'maybe')]:>6} {t[(v, 'no')]:>5}")
+    out("")
+    p, s = res["precision"], res["strong"]
+    c, sc, y = res["coverage"], res["strong_coverage"], res["yes"]
+    out(f"  precision: {_rate(p, s)} of strong are yes (maybe = half; n={s}): "
+        f"{_check(p, s, TARGET_PRECISION)}")  # fmt: skip
+    out(f"  coverage:  {_rate(c, y)} of yes are strong or possible (n={y}): "
+        f"{_check(c, y, TARGET_COVERAGE)}")  # fmt: skip
+    out(f"             {_rate(sc, y)} of yes are strong: {_check(sc, y, TARGET_STRONG_COVERAGE)}")
+    old = Counter(r["label"] for r in rows if r["match_quality"] == "exact")
+    old_n = sum(old.values())
+    out(f"  (the old exact title match: {_rate(old['yes'] + old['maybe'] / 2, old_n)} precision,"
+        f" n={old_n})")  # fmt: skip
+
+    def listing(heading: str, relevance_: str, label_: str) -> None:
+        hits = [j for j in res["judged"] if j["relevance"] == relevance_ and j["label"] == label_]
+        if not hits:
+            return
+        out("")
+        out(f"== {heading} ({len(hits)})")
+        for j in hits:
+            note = f"  [your note: {j['note']}]" if j["note"] else ""
+            out(f"  #{j['id']} {j['title']}")
+            out(f"      {'; '.join(j['reasons'])}{note}")
+
+    listing("You said yes, the rules say no", "no", "yes")
+    listing("Strong, but you said no", "strong", "no")
+    listing("Strong, but you said maybe", "strong", "maybe")
+    listing("You said yes, the rules say possible", "possible", "yes")
+
+    out("")
+    out("== Search terms: jobs found in the area, labelled, yes, and yes found by no other term")
+    jobs = conn.execute(TERMS_SQL).fetchall()
+    width = max(len(term) for term in cfg.all_terms) + 10
+    out(f"  {'term':{width}} {'found':>6} {'labelled':>9} {'yes':>5} {'yes only':>9}")
+    dead = []
+    for term in cfg.all_terms:
+        mine = [j for j in jobs if term in (j[1] or [])]
+        yes = [j for j in mine if j[2]]
+        only = [j for j in yes if j[1] == [term]]
+        explore = term in cfg.explore_terms
+        name = f"{term} (explore)" if explore else term
+        out(f"  {name:{width}} {len(mine):>6} {sum(1 for j in mine if j[3]):>9} "
+            f"{len(yes):>5} {len(only):>9}")  # fmt: skip
+        if explore and not yes:
+            dead.append(term)
+    if dead:
+        out(f"  explore terms with no yes so far (plan: drop them): {', '.join(dead)}")
+    return res
+
+
+def run(
+    show_stats: bool = False,
+    limit: int | None = None,
+    group: str | None = None,
+    show_report: bool = False,
+) -> int:
+    from scout.pipeline import relevance
+
     try:
         cfg = config.load()
-        conn = db.connect("ingest", autocommit=True)
+        rules = relevance.load() if show_report else None
+        conn = db.connect("reader" if show_report else "ingest", autocommit=True)
     except (config.ConfigError, db.DbError) as e:
         print(f"ERROR: {e}")
         return 1
     with conn:
-        if show_stats:
+        if show_report:
+            report(conn, cfg, rules)
+        elif show_stats:
             stats(conn, cfg)
         else:
             label(conn, cfg, limit=limit, group=group)

@@ -34,7 +34,7 @@ from psycopg.types.json import Jsonb
 
 from scout import store, trust
 from scout.config import SearchConfig
-from scout.pipeline import classify
+from scout.pipeline import classify, relevance
 from scout.pipeline.links import canonical_url
 from scout.sources import ats as ats_api
 from scout.sources.ats import BoardPosting, BoardResult
@@ -509,6 +509,7 @@ def enrich(
         with conn.transaction():
             stats.dup_groups = store.regroup(conn).dup_groups
             stats.suspicious, _ = trust.rescore(conn)
+            relevance.rescore(conn)  # new descriptions can change a verdict
             conn.execute(
                 "UPDATE scout_runs SET finished_at = now(), ok = %s, terms_ok = %s,"
                 " terms_failed = %s, notes = %s WHERE id = %s",

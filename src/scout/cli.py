@@ -12,8 +12,11 @@
                       --dry-run) re-runs the rules on a saved sweep, offline. After
                       saving, the job boards are read too (--no-enrich to skip).
   scout status        What's in the database: counts, recent runs, problems, newest jobs.
-  scout label [--stats] [--limit N] [--group G]
+  scout label [--stats] [--limit N] [--group G] [--report]
                       Mark postings yes / maybe / no, one at a time (Phase 4 labels).
+                      --report scores the relevance rules against the labels.
+  scout relevance     Judge every posting with config/relevance.json now (sweeps and
+                      enrichment do it anyway) and print the counts.
   scout enrich [--dry-run] [--board ATS:BOARD ...]
                       Read the Ashby, Greenhouse, Lever and Workday boards of saved
                       postings: details for those postings, plus matching jobs only on
@@ -132,12 +135,17 @@ def main(argv: list[str] | None = None) -> int:
 
     p_label = sub.add_parser("label", help="mark postings yes / maybe / no (Phase 4)")
     p_label.add_argument("--stats", action="store_true", help="only show how far you are")
+    p_label.add_argument(
+        "--report", action="store_true", help="score the relevance rules against the labels"
+    )
     p_label.add_argument("--limit", type=int, metavar="N", help="at most N postings this time")
     p_label.add_argument(
         "--group",
         choices=["strong", "possible", "explore", "removed"],
         help="only this group (default: every group, in that order)",
     )
+
+    sub.add_parser("relevance", help="judge every posting with config/relevance.json now")
 
     p_enrich = sub.add_parser("enrich", help="read Ashby, Greenhouse, Lever and Workday boards")
     p_enrich.add_argument("--dry-run", action="store_true", help="report only; write nothing")
@@ -169,7 +177,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "label":
         from scout import label
 
-        return label.run(show_stats=args.stats, limit=args.limit, group=args.group)
+        return label.run(
+            show_stats=args.stats, limit=args.limit, group=args.group, show_report=args.report
+        )
+    if args.command == "relevance":
+        return run_relevance()
     if args.command == "status":
         from scout import status
 
@@ -185,6 +197,23 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "sample":
         return asyncio.run(sample(headless))
     return 2
+
+
+def run_relevance() -> int:
+    from scout import config, db
+    from scout.pipeline import relevance
+
+    try:
+        rules = relevance.load()
+        conn = db.connect("ingest", autocommit=True)
+    except (config.ConfigError, db.DbError) as e:
+        print(f"ERROR: {e}")
+        return 1
+    with conn:
+        counts, changed = relevance.rescore(conn, rules)
+    print(f"Relevance ({rules.path.name}): " + ", ".join(f"{k} {v}" for k, v in counts.items()))
+    print(f"changed: {changed} posting(s)")
+    return 0
 
 
 def run_enrich(dry_run: bool, boards: list[str] | None) -> int:

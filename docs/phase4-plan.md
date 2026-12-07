@@ -103,6 +103,22 @@ Scouting still uses zero tokens, and paid tools stay deferred (decided 2026-11-2
 Tuning means editing the rules and running the report again. When the targets in §6 hold,
 switch the digest over and drop the dead explore terms.
 
+*4.3 done 2026-12-07:* 339 jobs labelled, 50 of them from explore terms.
+
+*4.4 built 2026-12-07* (`src/scout/pipeline/relevance.py`, `config/relevance.json`, migration
+0008):
+- Checks in order: a **no** phrase (intern, co-op, lab and hardware words) → no; a **strong
+  role** (data scientist / analyst / engineer, analytics, BI, ML engineer, applied scientist,
+  MLOps, …) or a **strong pair** (both "data" and "analyst" anywhere) → strong, unless a
+  **not the role** phrase (software engineer, DevOps, security, …) makes it possible; a
+  **weaker role** (AI, machine learning, statistician, research scientist, …) or a **data
+  word** → possible; otherwise no. A possible job whose description names 3 or more data tools
+  (Python, SQL, …) becomes strong.
+- First rules tuned on the 179 labels of the 12-07 sitting (the chat log; the labels stay on
+  the box): precision 90%, coverage 100%, strong coverage 92%. The box report over all 339
+  labels decides.
+- `scout relevance` re-judges every posting now; sweeps and enrichment do it after every run.
+
 ## 4. New sources (tasks 4.5–4.6, the agent)
 
 - **4.5 Task 0004:** EA and lululemon, which use the same career-site platform
