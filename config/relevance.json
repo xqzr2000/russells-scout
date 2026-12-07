@@ -1,17 +1,16 @@
 {
-  "_comment": "Relevance rules (Phase 4, docs/phase4-plan.md §3). Phrases match whole words in the title, case and punctuation ignored; ML = machine learning, AI = artificial intelligence; a plural s is allowed. Order of the checks: no, strong_roles (unless not_the_role), possible_roles, data_words. Score them against your labels with `scout label --report`.",
+  "_comment": "Relevance rules (Phase 4, docs/phase4-plan.md §3). Phrases match whole words in the title, case and punctuation ignored; ML = machine learning, AI = artificial intelligence; a plural s is allowed. Order of the checks: no, strong_roles / strong_pairs (unless not_the_role), possible_roles, data_words. Machine learning engineer titles are possible, not strong: mostly a maybe in the labels (2026-12-07). description.upgrade_at null: the keywords are reasons only. Score them against your labels with `scout label --report`.",
   "no": [
     "intern", "internship", "co op", "coop", "student", "teaching assistant", "chemist",
     "chemistry", "cell culture", "in vivo", "molecular", "geoscientist", "chiplet", "hardware",
-    "data center", "data entry"
+    "data center", "data entry", "instructor"
   ],
   "strong_roles": [
     "data scientist", "data science", "data analyst", "data engineer", "data engineering",
     "analytics engineer", "analytics", "business intelligence", "business intel",
-    "machine learning engineer", "machine learning scientist", "applied scientist",
-    "data quality analyst", "data governance", "mlops"
+    "applied scientist", "data quality analyst", "data governance", "mlops"
   ],
-  "strong_pairs": [["data", "analyst"], ["data", "scientist"]],
+  "strong_pairs": [["data", "analyst"], ["data", "scientist"], ["quantitative", "analyst"]],
   "not_the_role": [
     "software engineer", "software development engineer", "software developer", "full stack",
     "devops", "network engineer", "security", "platform engineer", "test", "forward deployed",
@@ -28,6 +27,6 @@
       "statistical", "machine learning", "regression", "a b testing", "data pipelines", "etl",
       "scikit learn", "pytorch", "airflow", "snowflake", "databricks"
     ],
-    "upgrade_at": 3
+    "upgrade_at": null
   }
 }

@@ -66,6 +66,14 @@ def test_description_can_make_a_possible_job_strong():
     # Never for a "not the role" title, and never against a "no".
     assert verdict("DevOps Engineer, AI", desc)[0] == "possible"
     assert verdict("Statistics Intern", desc)[0] == "no"
+    # upgrade_at null: the keywords are reasons only.
+    off = relevance.parse(
+        {**RAW, "description": {"keywords": ["python", "sql"], "upgrade_at": None}}
+    )
+    assert verdict("Statistician II", desc, off) == (
+        "possible",
+        ("weaker role: statistician", "description: python, sql"),
+    )
 
 
 def test_parse_errors():
@@ -78,7 +86,7 @@ def test_parse_errors():
     assert "strong_roles must be a non-empty list" in bad(strong_roles=[])
     assert "repeats" in bad(no=["intern", "Intern"])
     assert "two or more words" in bad(strong_pairs=[["data"]])
-    assert "upgrade_at must be a whole number" in bad(
+    assert "upgrade_at must be null or a whole number" in bad(
         description={"keywords": ["python"], "upgrade_at": 0}
     )
     missing = {k: v for k, v in RAW.items() if k != "data_words"}
@@ -91,6 +99,9 @@ def test_the_repo_rules_load_and_read_sensibly():
     assert relevance.judge("Senior Data Engineer", None, rules).relevance == "strong"
     assert relevance.judge("Data Science Intern", None, rules).relevance == "no"
     assert relevance.judge("Software Engineer, AI", None, rules).relevance == "possible"
+    assert relevance.judge("Machine Learning Engineer", None, rules).relevance == "possible"
+    assert relevance.judge("Quantitative Equity Analyst", None, rules).relevance == "strong"
+    assert relevance.judge("Data Science Instructor", None, rules).relevance == "no"
     assert relevance.judge("Payroll Coordinator", None, rules).relevance == "no"
 
 
