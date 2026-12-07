@@ -6,6 +6,8 @@
 #   scout  the scouting code (profile "scout"), run one command at a time:
 #            docker compose --profile scout run --rm scout db check
 #   digest the daily digest file (profile "scout"), same image, started by a timer
+#   label-app  the phone labelling page (profile "label"), only while you label:
+#            ops/label-app.sh start | stop | status
 #
 # Host folders live under SCOUT_HOME (default /srv/scout):
 #   ${SCOUT_HOME}/secrets/deepseek.env   your DeepSeek key (mode 600, never in git)
@@ -17,6 +19,7 @@
 #   ${SCOUT_HOME}/secrets/db-roles.env   passwords for the four scout_* roles
 #                                        (made by ops/db/make-secrets.sh)
 #   ${SCOUT_HOME}/logs/digests/          daily digest files (digest writes, uid 10002)
+#   ${SCOUT_HOME}/secrets/label-app.env  the labelling page's password (made by ops/label-app.sh)
 #
 # The agent is on the default network and can't reach the database: db and scout
 # share a separate "data" network. In Phase 3 it reads a briefing instead (no database).
@@ -195,6 +198,49 @@ services:
       - ${SCOUT_HOME:-/srv/scout}/code/agent/tasks:/data/agent-tasks:ro
       # The only host folder it can write (uid 10002): the digest files.
       - ${SCOUT_HOME:-/srv/scout}/logs/digests:/data/digests
+    networks: [data]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # The phone labelling page (Phase 4, task 4.3): `scout label` as a marimo app, reached from
+  # the home network at http://<box>:2718. Run only while you label, by ops/label-app.sh,
+  # which also makes its password. Read-only, no host folders; it writes labels as
+  # scout_ingest, like `scout label`.
+  label-app:
+    build:
+      context: .
+      target: label-app
+    image: scout-label-app:dev
+    profiles: ["label"]
+    user: "10002:10002"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=64m,uid=10002,gid=10002,mode=0700
+    mem_limit: 512m
+    env_file:
+      - path: ${SCOUT_HOME:-/srv/scout}/secrets/db-roles.env
+        required: true
+      - path: ${SCOUT_HOME:-/srv/scout}/secrets/label-app.env
+        required: true
+    environment:
+      SCOUT_DB_HOST: db
+    # The password goes in on stdin, so it's never on the command line or in the logs.
+    # $$ keeps it for the container's shell (compose would fill in $ itself).
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        printf %s "$$LABEL_APP_PASSWORD" | exec marimo -q run /app/notebooks/label_app.py
+        --host 0.0.0.0 --port 2718 --headless --no-sandbox
+        --token-password-file - --session-ttl 900
+    # Every address of the box, so the phone reaches it over Wi-Fi; the router keeps it off
+    # the internet, and the page asks for the password. Set SCOUT_LABEL_APP_BIND=127.0.0.1
+    # to allow only an SSH tunnel.
+    ports:
+      - "${SCOUT_LABEL_APP_BIND:-0.0.0.0}:${SCOUT_LABEL_APP_PORT:-2718}:2718"
     networks: [data]
     depends_on:
       db:

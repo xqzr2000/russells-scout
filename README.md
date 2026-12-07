@@ -43,6 +43,7 @@ russells-scout/
 ├── requirements.txt                  # Python dependencies
 ├── requirements-dev.txt              # Development dependencies
 ├── requirements-runtime.txt          # Runtime dependencies
+├── requirements-label-app.txt        # marimo, for the phone labelling page
 ├── .dockerignore
 ├── .gitignore
 │
@@ -77,7 +78,8 @@ russells-scout/
 │   └── sample_careers.html            # Sample career page for testing
 │
 ├── notebooks/                        # Interactive project walkthrough
-│   └── Russells_Scout_Project_Walkthrough.ipynb
+│   ├── Russells_Scout_Project_Walkthrough.ipynb
+│   └── label_app.py                  # Phone labelling page (marimo; ops/label-app.sh)
 │
 └── docs/                             # Architecture and development journey
 ```
