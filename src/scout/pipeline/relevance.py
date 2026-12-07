@@ -11,9 +11,11 @@ tuning is an edit there; every verdict carries readable reasons, like the trust 
             no "not the role" phrase (software engineer, DevOps, ...)
   possible  everything else that looks like a data role: a strong role inside a software
             title, a weaker role (AI engineer, research scientist, ...), or "data" /
-            "analyst" / "analytics" somewhere in the title. A possible posting whose
-            description names enough data tools (Python, SQL, ...) becomes strong, unless
-            its title is a "not the role" one.
+            "analyst" / "analytics" somewhere in the title. The description's data tools
+            (Python, SQL, ...) are listed in the reasons. With description.upgrade_at set,
+            a possible posting naming that many becomes strong (unless its title is a
+            "not the role" one); null turns that off (2026-12-07: it made AI-engineer jobs
+            strong, because their descriptions name Python and machine learning).
 
 Titles are compared word by word, case and punctuation ignored, "ML" = "machine learning",
 "AI" = "artificial intelligence", a plural "s" allowed on a phrase's last word (the same
@@ -54,7 +56,7 @@ class Rules:
     possible_roles: tuple[str, ...]
     data_words: tuple[str, ...]
     description_keywords: tuple[str, ...]
-    description_upgrade_at: int
+    description_upgrade_at: int | None  # None: keywords are reasons only
     path: Path
 
 
@@ -119,8 +121,12 @@ def parse(raw: object, path: Path | str = "relevance.json") -> Rules:
     if not isinstance(desc, dict) or set(desc) != {"keywords", "upgrade_at"}:
         raise fail("description", "must be an object with keywords and upgrade_at")
     upgrade_at = desc["upgrade_at"]
-    if isinstance(upgrade_at, bool) or not isinstance(upgrade_at, int) or upgrade_at < 1:
-        raise fail("description.upgrade_at", f"must be a whole number ≥ 1 (got {upgrade_at!r})")
+    if upgrade_at is not None and (
+        isinstance(upgrade_at, bool) or not isinstance(upgrade_at, int) or upgrade_at < 1
+    ):
+        raise fail(
+            "description.upgrade_at", f"must be null or a whole number ≥ 1 (got {upgrade_at!r})"
+        )
     return Rules(
         no=phrases(raw["no"], "no"),
         strong_roles=phrases(raw["strong_roles"], "strong_roles"),
@@ -183,7 +189,8 @@ def judge(title: str, description: str | None, rules: Rules) -> Verdict:
         kw = found(rules.description_keywords, _text(description))
         if kw:
             reasons.append(f"description: {', '.join(kw)}")
-            if not other and len(kw) >= rules.description_upgrade_at:
+            at = rules.description_upgrade_at
+            if at is not None and not other and len(kw) >= at:
                 return Verdict("strong", tuple(reasons))
     return Verdict("possible", tuple(reasons))
 

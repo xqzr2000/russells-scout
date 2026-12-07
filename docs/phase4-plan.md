@@ -118,6 +118,13 @@ switch the digest over and drop the dead explore terms.
   the box): precision 90%, coverage 100%, strong coverage 92%. The box report over all 339
   labels decides.
 - `scout relevance` re-judges every posting now; sweeps and enrichment do it after every run.
+- **Box report 2026-12-07** (319 labelled jobs): precision 80% (old exact match 51%), coverage
+  99%, strong coverage 93%. Most strong-no's came from the description upgrade (AI-engineer
+  descriptions name Python and machine learning), most strong-maybe's from machine learning
+  engineer and data engineer titles. Tuning 1: the upgrade off (keywords stay as reasons),
+  ML engineer titles possible, "instructor" a no word, "quantitative" + "analyst" a strong pair.
+  Explore terms with no yes: statistician, research scientist, NLP, LLM, reporting analyst,
+  quantitative researcher, data architect (dropped with the switch-over).
 
 ## 4. New sources (tasks 4.5–4.6, the agent)
 
