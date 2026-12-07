@@ -125,7 +125,7 @@ def test_term_hits_like_workbc_search():
     ],
 )
 def test_term_hits_ai_alone_finds_nothing(title):
-    assert classify.term_hits(title, CFG.terms) == ()
+    assert classify.term_hits(title, (*CFG.terms, "artificial intelligence")) == ()
 
 
 # --------------------------------------------------------------------------- database

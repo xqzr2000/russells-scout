@@ -24,7 +24,7 @@ def parsed(change=None):
 
 def test_repo_config_loads():
     cfg = config.load(REPO / "config" / "search.json")
-    assert len(cfg.terms) == 10
+    assert len(cfg.terms) == 8
     assert "data scientist" in cfg.terms
     assert "Vancouver" in cfg.area.metro
     assert cfg.area.include_remote and cfg.area.keep_other_bc

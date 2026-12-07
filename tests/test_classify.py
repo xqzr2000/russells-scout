@@ -15,7 +15,12 @@ from scout.pipeline import classify
 REPO = Path(__file__).resolve().parents[1]
 CFG = json.loads((REPO / "config" / "search.json").read_text())
 METRO = CFG["area"]["metro"]
-TERMS = CFG["terms"]
+# The matcher's own cases, independent of which terms search.json uses today.
+TERMS = [
+    "data scientist", "data science", "data analyst", "business data analyst", "data engineer",
+    "machine learning", "ML engineer", "AI engineer", "artificial intelligence",
+    "quantitative analyst",
+]  # fmt: skip
 
 
 def job(city=None, title="Data Scientist", url=None, workplace_id=None):

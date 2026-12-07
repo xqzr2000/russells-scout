@@ -125,6 +125,10 @@ switch the digest over and drop the dead explore terms.
   ML engineer titles possible, "instructor" a no word, "quantitative" + "analyst" a strong pair.
   Explore terms with no yes: statistician, research scientist, NLP, LLM, reporting analyst,
   quantitative researcher, data architect (dropped with the switch-over).
+- **Main terms 10 → 8** (Russell, 2026-12-07): `ML engineer` (11 labelled, 0 yes) and
+  `artificial intelligence` (5 labelled, 0 yes) dropped; `AI engineer` kept (5 yes of 91; its
+  software jobs are possible under the rules). Two fewer WorkBC requests a sweep. Postings only
+  those terms found are marked removed after the usual 3 misses and 24 hours.
 
 ## 4. New sources (tasks 4.5–4.6, the agent)
 
