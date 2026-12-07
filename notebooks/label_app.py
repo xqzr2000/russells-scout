@@ -73,7 +73,7 @@ def _(mo):
             "Every group, in order": "all",
             "Strong": "strong",
             "Possible": "possible",
-            "Explore": "explore",
+            "No (did the rules miss one?)": "no",
             "Removed": "removed",
         },
         value="Every group, in order",
@@ -297,14 +297,12 @@ def _(cfg, conn, drop_conn, get_tick, html, label, mo):
                 f"<td><b>{_c.get('unlabelled', 0)}</b></td></tr>"
             )
             _done += _c.get("yes", 0) + _c.get("maybe", 0) + _c.get("no", 0)
-        _ex = _t.get("explore", {})
-        _ex_done = _ex.get("yes", 0) + _ex.get("maybe", 0) + _ex.get("no", 0)
         _out = mo.Html(
             '<table style="font-size:0.85em;width:100%;text-align:right">'
             '<tr><th style="text-align:left">group</th><th>yes</th><th>maybe</th><th>no</th>'
             f"<th>to do</th></tr>{_cells}</table>"
-            f'<div style="font-size:0.85em;margin-top:0.4em">Labelled {_done} of 150 · '
-            f"explore {_ex_done} of 30</div>"
+            f'<div style="font-size:0.85em;margin-top:0.4em">Labelled {_done}. The groups '
+            "are the relevance rules' verdicts.</div>"
         )
     _out
     return

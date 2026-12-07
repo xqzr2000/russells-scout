@@ -129,6 +129,20 @@ switch the digest over and drop the dead explore terms.
   `artificial intelligence` (5 labelled, 0 yes) dropped; `AI engineer` kept (5 yes of 91; its
   software jobs are possible under the rules). Two fewer WorkBC requests a sweep. Postings only
   those terms found are marked removed after the usual 3 misses and 24 hours.
+- **Box report after tuning 1** (2026-12-07, 319 jobs): precision **89%** (old 51%), coverage
+  99%, strong coverage 89%. What's left is where the labels themselves split: 16 of the 23
+  strong-maybe's are Data Engineer titles worded like ones labelled yes, and two postings from
+  one team were labelled yes and no. Closing the last point would need employer- or team-specific
+  rules, so **Russell accepted ~89%** and the switch went ahead.
+- **Switched 2026-12-07** (migration 0009): the digest's "New relevant jobs" / "New possible
+  matches", `scout status`, `v_new_relevant_7d` (now once per duplicate group) and `v_review`
+  use `relevance`; the label queue's groups are the rules' verdicts (strong, possible, no,
+  removed), so `--stats` reads as a live score; the sweep summary judges titles with the rules.
+  "applied" + "scientist" became a strong pair. The 7 explore terms with no yes were dropped
+  (11 → 4: analytics, business intelligence, applied scientist, MLOps). `match_quality` stays
+  in the table, unused by the views.
+- 4.7's two weeks then show the rules on new postings: label a few new ones each week (phone
+  page or `scout label --group possible`), and `--report` keeps the number honest.
 
 ## 4. New sources (tasks 4.5–4.6, the agent)
 

@@ -10,7 +10,9 @@
     "analytics engineer", "analytics", "business intelligence", "business intel",
     "applied scientist", "data quality analyst", "data governance", "mlops"
   ],
-  "strong_pairs": [["data", "analyst"], ["data", "scientist"], ["quantitative", "analyst"]],
+  "strong_pairs": [
+    ["data", "analyst"], ["data", "scientist"], ["quantitative", "analyst"], ["applied", "scientist"]
+  ],
   "not_the_role": [
     "software engineer", "software development engineer", "software developer", "full stack",
     "devops", "network engineer", "security", "platform engineer", "test", "forward deployed",

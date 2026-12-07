@@ -32,7 +32,7 @@ def test_records_from_fixture():
 
     assert (ds.area, ds.workplace, ds.match_quality) == ("metro", "unknown", "exact")
     assert (ds.ats, ds.ats_board, ds.employer_norm) == ("ashby", "northwind", "northwind analytics")
-    assert ds.relevant and not ds.is_job_bank
+    assert not ds.is_job_bank
 
     assert (jb.area, jb.workplace, jb.ats, jb.is_job_bank) == ("remote", "remote", "jobbank", True)
     assert (jb.hours, jb.period) == ("Full-time", "Permanent")
@@ -49,7 +49,8 @@ def test_dry_run_summary(monkeypatch, tmp_path):
     assert code == 0, text
     assert "unique postings: 3" in text
     assert "metro 1" in text and "remote 2" in text
-    assert "relevant (strong match, right place): 3" in text
+    assert "relevant (strong, right place): 2" in text
+    assert "possible: Machine Learning Engineer (Remote - CAN) | Contoso Labs" in text
     assert "Job Bank postings (no employer site): 1" in text
     assert "ashby boards (1): northwind" in text and "lever boards (1): contoso" in text
     assert "raw responses: /srv/scout/logs/workbc/sweep-" in text  # the box path
@@ -137,21 +138,22 @@ def test_explore_terms_report_what_the_terms_missed(monkeypatch, tmp_path):
     stat = {**jobs[0], "JobId": 990001, "Title": "Statistician II"}
 
     def post(url, body):
-        if body["Keyword"] == "statistician":
+        if body["Keyword"] == "MLOps":
             return json.dumps({"result": [stat, jobs[0]], "count": 2}).encode()
         return fake_post(url, body)
 
-    code, text = dry_run(terms=["data scientist", "statistician"], post=post)
+    code, text = dry_run(terms=["data scientist", "MLOps"], post=post)
     assert code == 0, text
     assert "1 terms + 1 explore terms" in text
     assert (
         "== explore terms: 1 posting(s) no main term found (1 in Metro Vancouver or remote)" in text
     )
-    assert "statistician                   2     1     1" in text  # found, new, near
+    assert "MLOps                          2     1     1" in text  # found, new, near
     assert "new: Statistician II |" in text
     assert "requests: main terms 1, explore terms 1" in text
     cfg = config.load(REPO / "config" / "search.json")
-    assert build(stat, ["statistician"], cfg).match_quality == "loose"  # never strong
+    assert build(stat, ["MLOps"], cfg).match_quality == "loose"
+    assert "possible: Statistician II |" in text  # the relevance rules: a weaker role
 
 
 def test_field_other_than_title_is_dry_run_only(monkeypatch):

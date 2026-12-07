@@ -4,16 +4,17 @@ Your labels are the measure for the relevance rules (docs/phase4-plan.md §3, §
 the database on the box, in `labels`, one current label per posting.
 
 Postings come in a fixed order, newest first within each group, and only those not labelled
-yet:
+yet. Since 2026-12-07 the groups follow the relevance rules (pipeline/relevance.py), so
+`--stats` reads as the rules' live score:
 
-  1 strong     active, Metro Vancouver or remote, a term as a whole phrase in the title
-  2 possible   active, in the area, found by a main term but only a loose title match
-  3 explore    active, in the area, found only by explore terms
-  4 removed    closed in the last 30 days, in the area (did Scout miss judging these?)
+  1 strong     active, Metro Vancouver or remote, the rules say strong
+  2 possible   active, in the area, the rules say possible (or haven't judged it yet)
+  3 no         active, in the area, the rules say no (did they miss a job you'd want?)
+  4 removed    closed in the last 30 days, in the area
 
 At each posting, type y, m or n (optionally followed by a note: `n hardware, not data`),
 s to skip it for now, u to undo the last label, or q to stop. Labelling can be spread over
-several sittings; `--stats` shows how far you are. `--group explore` offers one group only.
+several sittings; `--stats` shows how far you are. `--group no` offers one group only.
 
 `--report` (task 4.4) scores the relevance rules (config/relevance.json) against the labels:
 precision and coverage against the plan's targets, every disagreement with its reasons and
@@ -36,7 +37,7 @@ from collections.abc import Callable
 
 from scout import config, db
 
-GROUPS = {1: "strong", 2: "possible", 3: "explore", 4: "removed"}
+GROUPS = {1: "strong", 2: "possible", 3: "no", 4: "removed"}
 ANSWERS = {"y": "yes", "m": "maybe", "n": "no"}
 REMOVED_DAYS = 30
 NOTE_MAX = 500
@@ -45,9 +46,8 @@ COPY_NOTE = "same job as #"
 _GROUP_SQL = f"""
 CASE
   WHEN p.area NOT IN ('metro', 'remote') THEN NULL
-  WHEN p.status = 'active' AND p.match_quality = 'exact' THEN 1
-  WHEN p.status = 'active' AND (cardinality(p.matched_terms) = 0
-                                OR NOT p.matched_terms <@ %(explore)s::text[]) THEN 2
+  WHEN p.status = 'active' AND p.relevance = 'strong' THEN 1
+  WHEN p.status = 'active' AND COALESCE(p.relevance, 'possible') = 'possible' THEN 2
   WHEN p.status = 'active' THEN 3
   WHEN p.status = 'removed' AND p.last_seen_at > now() - interval '{REMOVED_DAYS} days' THEN 4
 END
@@ -89,7 +89,7 @@ COLUMNS = (
 
 
 def group_number(name: str | None) -> int | None:
-    """'explore' -> 3; None (every group, in order) -> None."""
+    """'no' -> 3; None (every group, in order) -> None."""
     if name is None:
         return None
     for n, g in GROUPS.items():
@@ -100,9 +100,7 @@ def group_number(name: str | None) -> int | None:
 
 def queue(conn, cfg: config.SearchConfig, group: str | None = None) -> list[dict]:
     """The postings still to label, in the fixed order (one group, if given)."""
-    rows = conn.execute(
-        QUEUE_SQL, {"explore": list(cfg.explore_terms), "grp": group_number(group)}
-    ).fetchall()
+    rows = conn.execute(QUEUE_SQL, {"grp": group_number(group)}).fetchall()
     return [dict(zip(COLUMNS, r, strict=True)) for r in rows]
 
 
@@ -221,7 +219,7 @@ def label(
 
 
 def stats(conn, cfg: config.SearchConfig, out=print) -> dict:
-    rows = conn.execute(STATS_SQL, {"explore": list(cfg.explore_terms)}).fetchall()
+    rows = conn.execute(STATS_SQL, {}).fetchall()
     table: dict[str, Counter] = {}
     copies = 0
     for grp, lab, copy in rows:
@@ -239,7 +237,7 @@ def stats(conn, cfg: config.SearchConfig, out=print) -> dict:
         out(f"  {name:10} {c['yes']:>5} {c['maybe']:>6} {c['no']:>5} {c['unlabelled']:>6}")
     labelled = total["yes"] + total["maybe"] + total["no"]
     extra = f"; plus {copies} copies of the same jobs" if copies else ""
-    out(f"  labelled: {labelled} (target 150, at least 30 from explore){extra}")
+    out(f"  labelled: {labelled}{extra}")
     return table
 
 
@@ -366,7 +364,7 @@ def report(conn, cfg: config.SearchConfig, rules=None, out=print) -> dict:
         if explore and not yes:
             dead.append(term)
     if dead:
-        out(f"  explore terms with no yes so far (plan: drop them): {', '.join(dead)}")
+        out(f"  explore terms with no yes so far (candidates to drop): {', '.join(dead)}")
     return res
 
 

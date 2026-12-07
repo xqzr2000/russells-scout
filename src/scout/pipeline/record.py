@@ -51,11 +51,6 @@ class PostingRecord:
     hours: str | None
     period: str | None
 
-    @property
-    def relevant(self) -> bool:
-        """What the main view shows: Metro Vancouver or remote, title is a strong match."""
-        return self.area in ("metro", "remote") and self.match_quality == "exact"
-
 
 def build(
     job: dict, matched_terms: list[str] | tuple[str, ...], cfg: SearchConfig

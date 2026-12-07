@@ -133,7 +133,8 @@ def test_first_sweep_inserts_everything(conn):
     )
     assert row == ("metro", "exact", "ashby", "nw", "active", 0, ["data scientist"])
     assert events(conn, "t0001") == ["new"]
-    assert one(conn, "SELECT count(*) FROM v_new_relevant_7d")[0] == 3
+    # Jobs 1 and 2 are the same job (one dup group): the view shows it once (0009).
+    assert one(conn, "SELECT count(*) FROM v_new_relevant_7d")[0] == 2
     run = one(conn, "SELECT ok, terms_ok, terms_failed, finished_at IS NOT NULL FROM scout_runs")
     assert run == (True, 2, 0, True)
     assert one(conn, "SELECT outcome, count FROM run_source_results") == ("ok", 3)
@@ -369,7 +370,7 @@ def test_scout_status_summarizes(clean_db):
     assert status.run(out=lines.append) == 0
     text = "\n".join(lines)
     assert "active 2 (WorkBC 2, found on job boards 0); removed 0" in text
-    assert "relevant now (Metro Vancouver or remote, strong title match): 2" in text
+    assert "relevant now (Metro Vancouver or remote, strong by the relevance rules): 2" in text
     assert "by area: " in text and "metro 1" in text and "remote 1" in text
     assert "== recent runs" in text and "sweep  ok" in text
     assert "== sources needing attention: none" in text

@@ -294,14 +294,14 @@ def clean_db():
         c.execute(f"TRUNCATE {TABLES} RESTART IDENTITY")
 
 
-def add_posting(c, title, hours_ago, area="metro", quality="exact", status="active",
+def add_posting(c, title, hours_ago, area="metro", relevance="strong", status="active",
                 trust=2, reasons=(), jid=None, jump=None):  # fmt: skip
     return c.execute(
         "INSERT INTO postings (found_via, workbc_job_id, title, employer_name, city, area,"
-        " match_quality, status, trust_score, trust_reasons, jump_url, first_seen_at)"
+        " relevance, status, trust_score, trust_reasons, jump_url, first_seen_at)"
         " VALUES ('workbc', %s, %s, 'Acme', 'Vancouver', %s, %s, %s, %s, %s, %s,"
         " now() - make_interval(hours => %s)) RETURNING id",
-        (jid, title, area, quality, status, trust, list(reasons), jump, hours_ago),
+        (jid, title, area, relevance, status, trust, list(reasons), jump, hours_ago),
     ).fetchone()[0]
 
 
@@ -311,7 +311,7 @@ def data(clean_db):
         add_posting(c, "AI Engineer", 1, jump="https://jobs.lever.co/acme/1")
         add_posting(c, "Data Scientist", 2, jid="48123456")
         add_posting(c, "Old Data Engineer", 30)  # before the first digest's 24 hours
-        add_posting(c, "Data & Systems Analyst", 3, quality="loose")
+        add_posting(c, "Data & Systems Analyst", 3, relevance="possible")
         add_posting(c, "Data Analyst", 3, area="other_bc")
         add_posting(c, "Data Entry Clerk", 4, trust=-5, reasons=["fee_requested"])
         gone = add_posting(c, "ML Engineer", 50, status="removed")

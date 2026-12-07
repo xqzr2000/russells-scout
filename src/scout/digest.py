@@ -201,6 +201,10 @@ _JOB_COLUMNS = (
 )
 _FROM = " FROM postings p LEFT JOIN employers e ON e.id = p.employer_id"
 _IN_AREA = " p.area IN ('metro', 'remote')"
+# Relevance rules (Phase 4, pipeline/relevance.py), not the old exact/loose title match.
+# Postings the rules call "no" are left out; one not judged yet counts as possible.
+_STRONG = "p.relevance = 'strong'"
+_POSSIBLE = "COALESCE(p.relevance, 'possible') = 'possible'"
 # The same job can arrive twice: first from a company's job board (found_via 'ats'), then
 # from WorkBC a sweep or two later. Duplicate grouping (task 1.7) puts both in one
 # dup_group_id. A job counts as new only for its group's first-seen posting, and "open right
@@ -489,13 +493,13 @@ def gather(
     trusted = " AND COALESCE(p.trust_score, 0) >= 0"  # suspicious ones get their own section
     sections = [
         section(
-            NEW, "Metro Vancouver or remote, strong title match",
-            f"{active_in_area} AND p.match_quality = 'exact'{trusted}{window}{_FIRST_OF_GROUP}",
+            NEW, "Metro Vancouver or remote, a strong match by the relevance rules",
+            f"{active_in_area} AND {_STRONG}{trusted}{window}{_FIRST_OF_GROUP}",
             (frm, to),
         ),
         section(
-            POSSIBLE, "looser title match: worth a glance",
-            f"{active_in_area} AND p.match_quality = 'loose'{trusted}{window}{_FIRST_OF_GROUP}",
+            POSSIBLE, "possible match by the relevance rules: worth a glance",
+            f"{active_in_area} AND {_POSSIBLE}{trusted}{window}{_FIRST_OF_GROUP}",
             (frm, to),
         ),
         section(
@@ -512,7 +516,7 @@ def gather(
     ]  # fmt: skip
     relevant_open = one(
         f"SELECT count(DISTINCT COALESCE(p.dup_group_id, p.id)){_FROM}"
-        f" WHERE {active_in_area} AND p.match_quality = 'exact'{trusted}"
+        f" WHERE {active_in_area} AND {_STRONG}{trusted}"
     )[0]
 
     health: list[str] = []

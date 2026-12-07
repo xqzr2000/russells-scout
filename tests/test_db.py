@@ -115,9 +115,9 @@ def test_ingest_can_record_a_posting_and_reader_sees_it(migrated):
         ).fetchone()[0]
         post = conn.execute(
             "INSERT INTO postings (workbc_job_id, found_via, source_id, title, employer_id,"
-            " city, area, match_quality, matched_terms)"
+            " city, area, match_quality, relevance, matched_terms)"
             " VALUES ('t-1', 'workbc', %s, 'Data Scientist', %s, 'Vancouver', 'metro',"
-            " 'exact', ARRAY['data scientist']) RETURNING id",
+            " 'exact', 'strong', ARRAY['data scientist']) RETURNING id",
             (src, emp),
         ).fetchone()[0]
         conn.execute(
