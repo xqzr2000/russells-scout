@@ -199,6 +199,52 @@ def test_after_marks_only_branches_waiting_for_review(tmp_path, main_repo):
 
 
 @needs_tools
+def test_closed_branches_stop_waiting_until_they_move(tmp_path, main_repo):
+    ws = tmp_path / "ws"
+    step(ws, main_repo, "before")
+    repo = ws / "repo"
+    heads = {}
+    for name in ["agent/repair-a", "agent/repair-b", "agent/repair-c", "agent/repair-d"]:
+        git(repo, "checkout", "-q", "-b", name, "origin/main")
+        (repo / f"{name.split('/')[1]}.txt").write_text("x\n")
+        git(repo, "add", ".")
+        git(repo, "commit", "-q", "-m", name)
+        heads[name] = git(repo, "rev-parse", "HEAD")
+    (main_repo / "agent").mkdir()
+    (main_repo / "agent" / "closed-branches.txt").write_text(
+        "# comment agent/repair-d " + heads["agent/repair-d"] + "\n"
+        f"agent/repair-a {heads['agent/repair-a'][:7]} 2026-12-11 retried a 429\n"
+        f"agent/repair-b {heads['agent/repair-b']} 2026-12-11 full hash works too\n"
+        "agent/repair-c 0000000 2026-12-11 a different commit: not this head\n"
+        f"agent/repair-d {heads['agent/repair-d'][:6]} too short\n"
+        f"agent/repair-d; {heads['agent/repair-d']} not a plain branch name\n"
+    )
+    git(main_repo, "add", ".")
+    git(main_repo, "commit", "-q", "-m", "close a and b")
+
+    def marks():
+        lines = (tmp_path / "agent-outbox" / "manifest.txt").read_text().splitlines()
+        return sorted(x for x in lines if x.startswith(("pending=", "closed=")))
+
+    assert step(ws, main_repo, "after").returncode == 0
+    assert marks() == [
+        "closed=agent/repair-a", "closed=agent/repair-b",
+        "pending=agent/repair-c", "pending=agent/repair-d",
+    ]  # fmt: skip
+    # The closed branches stay in the bundle: the box never runs git on the agent's repo.
+    bundle = git(tmp_path, "bundle", "list-heads", str(tmp_path / "agent-outbox" / "agent.bundle"))
+    assert "refs/heads/agent/repair-a" in bundle
+
+    # New work on a closed branch is something to review again.
+    git(repo, "checkout", "-q", "agent/repair-a")
+    (repo / "more.txt").write_text("y\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "more")
+    assert step(ws, main_repo, "after").returncode == 0
+    assert "pending=agent/repair-a" in marks() and "closed=agent/repair-b" in marks()
+
+
+@needs_tools
 def test_after_needs_the_outbox_mount(tmp_path, main_repo):
     ws = tmp_path / "ws"
     step(ws, main_repo, "before")
@@ -274,7 +320,7 @@ def box(tmp_path):
         '  *" claude -p "*)\n'
         '    if [[ "$*" == *"rules version"* ]]; then\n'
         '      echo \'{"type":"result","subtype":"success","is_error":false,"num_turns":1,'
-        '"result":"\'"${FAKE_RULES:-scout-rules-2}"\'"}\'\n'
+        '"result":"\'"${FAKE_RULES:-scout-rules-3}"\'"}\'\n'
         "    else\n"
         '      echo \'{"type":"system"}\'\n'
         '      echo \'{"type":"result","subtype":"\'"${FAKE_SUBTYPE:-success}"\'","is_error":false,'

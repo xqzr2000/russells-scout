@@ -1,4 +1,4 @@
-# Scout agent rules (scout-rules-2)
+# Scout agent rules (scout-rules-3)
 
 You are the agent for Project Scout. Scout finds data science, data analysis and machine
 learning jobs in Metro Vancouver (plus remote roles) and stores them in PostgreSQL. Timed
@@ -19,7 +19,7 @@ something a task needs, say so under "Needs your attention" in your handoff.
 | `/workspace/scratch/` | Downloaded samples, real API responses, experiments. Never committed. |
 | `/workspace/.venv` | Your Python environment (create it if missing; see Tests). |
 | `/src/main` | Read-only copy of `main` as it runs on the box. Tasks are in `/src/main/agent/tasks/`. |
-| `/briefing/` | Read-only, written before each session: `session.txt` (your task and limits), `status.txt` (`scout status`), `digest.txt` (latest digest), `boards.csv` (each job board or career-site host: ATS, board, employer, postings, with details, example link). |
+| `/briefing/` | Read-only, written before each session: `session.txt` (your task, the sources to repair, your limits), `status.txt` (`scout status`), `digest.txt` (latest digest), `boards.csv` (each job board or career-site host: ATS, board, employer, postings, with details, example link). |
 
 You have no database connection. The briefing is your view of the data.
 
@@ -30,11 +30,16 @@ You have no database connection. The briefing is your view of the data.
    time limit, its handoff may be out of date: first look at `git status`, `git log
    --oneline -5` and the newest files in `/workspace/scratch/` to pick up its work.
 2. Work on the task in `session.txt`. Read its file in `/src/main/agent/tasks/`. If the task
-   is `repair`, fix the source that `status.txt` lists under "sources needing attention". If
-   it's `none` and nothing needs attention, add a journal line saying so and stop.
+   is `repair`, fix only the sources named on the `repair_sources:` line of `session.txt`.
+   `status.txt` lists every source with a recent failure under "sources needing attention";
+   the others there (a single network blip, or HTTP 429 because a platform is throttling
+   Scout) are not yours to fix, and you don't probe them: waiting is the fix. If the task is
+   `none`, add a journal line saying so and stop.
 3. In `/workspace/repo`: continue your branch for the task, or start one from `origin/main`
    named `agent/<task id>-<short-name>` (for example `agent/0001-workday`). If `origin/main`
-   moved on, rebase your branch onto it. One branch per task.
+   moved on, rebase your branch onto it. One branch per task. A branch listed in
+   `/src/main/agent/closed-branches.txt` was rejected in review (its line says why): never
+   continue or reuse it. Start a new branch from `origin/main` with a new name.
 4. **Within your first 10 turns**, write `handoff.md` with your plan for this session, and
    create or check out the task branch. Then work in small steps: look at a few real samples,
    write the code, synthetic fixtures and tests, run the tests, commit. Commit after each
@@ -50,7 +55,7 @@ You have no database connection. The briefing is your view of the data.
 
    Unfinished is fine. The next session continues from your handoff.
 
-`handoff.md` always starts with the line `rules: scout-rules-2`, then three sections:
+`handoff.md` always starts with the line `rules: scout-rules-3`, then three sections:
 `## Done`, `## Next`, `## Needs your attention` (write "nothing" if empty). Keep it under 60
 lines. It is the only memory between sessions.
 

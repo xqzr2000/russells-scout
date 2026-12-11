@@ -13,8 +13,10 @@
 # time and holds only regular files:
 #   agent.bundle   every agent/* branch (git bundle; `git fetch agent.bundle` reads it)
 #   manifest.txt   when; each branch with its head commit; and `pending=` for each branch that
-#                  waits for review: commits beyond origin/main, and its task (agent/NNNN-…)
-#                  not `status: done` on main. The digest lists only those.
+#                  waits for review: commits beyond origin/main, its task (agent/NNNN-…)
+#                  not `status: done` on main, and not closed at its head in main's
+#                  agent/closed-branches.txt (those get `closed=`). The digest lists only
+#                  pending ones.
 #   notes/*.md     copies of /workspace/notes/*.md (regular files under 256 KB only)
 #   guard.log      the last 200 guard-hook blocks (for the digest)
 
@@ -53,6 +55,24 @@ before() {
   echo "workspace: origin/main at $(g -C "$REPO" rev-parse --short origin/main)"
 }
 
+# Branches closed in review: "<branch> <commit>" pairs from main's agent/closed-branches.txt
+# (main as it runs on the box, not the agent's copy). Malformed lines are ignored.
+closed_branches() {
+  local f=$MAIN/agent/closed-branches.txt
+  [[ -f $f && ! -L $f ]] || return 0
+  awk '$1 ~ /^agent\/[A-Za-z0-9._\/-]+$/ && length($1) <= 87 && $2 ~ /^[0-9a-f]+$/ \
+       && length($2) >= 7 && length($2) <= 40 { print $1, $2 }' "$f"
+}
+
+# is_closed PAIRS BRANCH HEAD: true if BRANCH is listed with a commit that HEAD starts with.
+is_closed() {
+  local name sha
+  while read -r name sha; do
+    [[ -n $name && $name == "$2" && $3 == "$sha"* ]] && return 0
+  done <<<"$1"
+  return 1
+}
+
 after() {
   [[ -d $OUT && -w $OUT ]] || { echo "workspace: $OUT is missing or not writable" >&2; exit 1; }
   local new=$OUT/.new
@@ -70,6 +90,8 @@ after() {
     for b in "${branches[@]}"; do
       echo "branch=${b#refs/heads/} $(g -C "$REPO" log -1 --format='%h %cI %s' "$b")"
     done
+    local closed
+    closed=$(closed_branches)
     for b in "${branches[@]}"; do
       name=${b#refs/heads/}
       ahead=$(g -C "$REPO" rev-list --count "origin/main..$b" 2>/dev/null || echo 0)
@@ -79,6 +101,10 @@ after() {
         if grep -qx 'status: done' "$MAIN"/agent/tasks/"$id"-*.md 2>/dev/null; then
           continue
         fi
+      fi
+      if is_closed "$closed" "$name" "$(g -C "$REPO" rev-parse "$b")"; then
+        echo "closed=$name"
+        continue
       fi
       echo "pending=$name"
     done

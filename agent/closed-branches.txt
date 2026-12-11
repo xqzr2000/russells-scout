@@ -1,0 +1,12 @@
+# Agent branches closed in review without merging (docs/phase4-plan.md §4).
+#
+# One line per closed branch:   <branch> <head commit> <YYYY-MM-DD> <why>
+#   agent/repair-example 3f02a07 2026-12-11 the fix retried a 429; waiting is the fix
+#
+# The after-step (agent/workspace-step.sh) leaves a listed branch out of `pending=` while its
+# head is still that commit, so it no longer shows in the digest or holds back the next
+# repair. If the agent adds commits to it later, it counts as pending again. The agent's
+# rules tell it never to continue or reuse a listed branch. The box never runs git on the
+# agent's repo, so the branch itself stays in the bundle; this list is how it's closed.
+#
+# Edit by PR on main (the box reads its own checkout of main). Commits: 7 to 40 hex digits.

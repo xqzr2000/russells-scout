@@ -688,7 +688,7 @@ head -n 5 /srv/scout/logs/agent-briefing/boards.csv
 ```
 
 `--check-rules` asks the agent which rules version it has. It can only answer
-`scout-rules-2` if Claude Code loaded the locked `CLAUDE.md`. `--dry-run` should print
+`scout-rules-3` if Claude Code loaded the locked `CLAUDE.md`. `--dry-run` should print
 `open task 0000`.
 
 **3. Run a task by hand.** A session can take up to 30 minutes, and it stops if your ssh
@@ -717,6 +717,11 @@ source that needs repair. That means `scout status` lists it with a structural f
 failures in a row, or status degraded; a single network blip doesn't count. Otherwise it records "skipped" and spends nothing.
 The daily timer (step 5) runs it that way. `agent/session.sh --pack` only repacks the
 outbox (no LLM).
+
+To close an agent branch without merging it, add a line to `agent/closed-branches.txt` on
+main (branch, head commit, date, why) by PR, then `git pull --ff-only` here. From the next
+pack (`agent/session.sh --pack`, or the next session) the manifest shows it as `closed=`, the
+digest stops listing it, and it no longer holds back a repair.
 
 **4. Send the agent's work for review** (WSL2). The sync pulls the outbox into
 `~/scout-mirror/agent/` every 6 hours. To get it now:
