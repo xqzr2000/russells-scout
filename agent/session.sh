@@ -31,7 +31,7 @@ WRAP_UP=$((TURNS > 15 ? TURNS - 10 : TURNS))
 BRIEF=$SCOUT_HOME/logs/agent-briefing
 OUTBOX=$SCOUT_HOME/agent-outbox
 LOGS=$SCOUT_HOME/logs/agent
-RULES_VERSION=scout-rules-2
+RULES_VERSION=scout-rules-3
 SOFT=$((TURNS * 2 / 3))
 COMPOSE=(docker compose -f "$REPO_DIR/compose.yaml")
 

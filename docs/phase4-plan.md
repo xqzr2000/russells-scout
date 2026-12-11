@@ -154,10 +154,13 @@ switch the digest over and drop the dead explore terms.
   11-01; to be re-counted from `boards.csv`). Re-counted 2026-12-02: Workable 6, Oracle 9, the
   health authorities 11, or a generic JSON-LD reader for the long tail of employer sites;
   see [phase5-plan.md](phase5-plan.md) §4.
-- Before 4.5, carry-overs from Phase 3:
-  - update the rules wording for `repair_sources` (a rules version bump and reinstall);
-  - add a way to close a rejected agent branch (a list on `main` that the before-step
-    honours).
+- Before 4.5, carry-overs from Phase 3 (both done 2026-12-11, `scout-rules-3`):
+  - update the rules wording for `repair_sources` (a rules version bump and reinstall): the
+    agent repairs only the sources on `session.txt`'s `repair_sources:` line and never probes
+    a 429;
+  - add a way to close a rejected agent branch: `agent/closed-branches.txt` on `main`, which
+    the after-step honours (a listed branch at that head is `closed=`, not `pending=`); the
+    rules tell the agent never to continue a listed branch.
 
 ## 5. Build order
 
