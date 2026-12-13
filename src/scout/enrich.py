@@ -456,17 +456,17 @@ def enrich(
         keep_ids: set[str] = set()
         keep_paths: dict[str, str] = {}
         have_details: set[str] = set()
-        if ats == "workday":
+        if ats in ("workday", "avature"):
             # A detail page per posting is most of a board's requests, and what Workday
             # throttles (11-26: searches ok, detail pages 429). Postings that already have a
             # saved description don't need theirs again (the update keeps what's saved).
             have_details = {
                 row[0]
                 for row in conn.execute(
-                    "SELECT ats_posting_id FROM postings WHERE ats = 'workday'"
+                    "SELECT ats_posting_id FROM postings WHERE ats = %s"
                     " AND lower(ats_board) = lower(%s) AND status = 'active'"
                     " AND ats_posting_id IS NOT NULL AND description IS NOT NULL",
-                    (board,),
+                    (ats, board),
                 )
             }
             # WorkBC postings found on this board must get their details, even when the
@@ -474,12 +474,16 @@ def enrich(
             # capped search doesn't reach them (then from the WorkBC link's path).
             for posting_id, link in conn.execute(
                 "SELECT ats_posting_id, jump_url FROM postings WHERE found_via = 'workbc'"
-                " AND ats = 'workday' AND lower(ats_board) = lower(%s)"
+                " AND ats = %s AND lower(ats_board) = lower(%s)"
                 " AND status = 'active' AND ats_posting_id IS NOT NULL",
-                (board,),
+                (ats, board),
             ).fetchall():
                 keep_ids.add(posting_id)
-                path = ats_api.workday_job_path(link, posting_id)
+                path = (
+                    ats_api.workday_job_path(link, posting_id)
+                    if ats == "workday"
+                    else ats_api.avature_job_path(link, posting_id)
+                )
                 if path:
                     keep_paths[posting_id] = path
         res = ats_api.fetch_board(

@@ -800,3 +800,240 @@ def test_workday_skips_detail_pages_already_saved():
     # A WorkBC posting the search missed isn't fetched either when its details are saved.
     res, _, get = wd_fetch(keep_ids={"R999"}, keep_paths={"R999": R999_PATH}, have_details={"R999"})
     assert R999_URL not in get.urls
+
+
+# --- Avature (task 0004) -------------------------------------------------------------
+
+AV_SEARCH = (FIX / "avature_search.html").read_text()
+AV_HTML = (FIX / "avature_detail_html.html").read_text()
+AV_EA = (FIX / "avature_detail_ea.html").read_text()
+AV_JSONLD = (FIX / "avature_detail_jsonld.html").read_text()
+AV_HOST = "careers.fabrikam.example"
+AV_1001 = f"https://{AV_HOST}/en_US/careers/JobDetail/Data-Scientist/1001"
+AV_1002 = f"https://{AV_HOST}/en_US/careers/JobDetail/Machine-Learning-Engineer/1002"
+
+
+def av_search_url(term, offset=0, host=AV_HOST):
+    return ats.AVATURE.format(
+        host=host, locale=ats.AVATURE_LOCALE, term=term.replace(" ", "%20"),
+        limit=ats.AVATURE_PAGE_SIZE, offset=offset,
+    )  # fmt: skip
+
+
+def av_page(marker=True):
+    page = AV_SEARCH
+    if marker:
+        page = page.replace(
+            "</div>\n</body>",
+            '</div>\n<a class="pagination__item paginationNextLink" href="#">Next</a>\n</body>',
+        )
+    return page
+
+
+def av_fetch(term, responses, **kw):
+    get = FakeGet(responses)
+    return ats.fetch_board(
+        "avature", AV_HOST, get=get, sleep=lambda s: None, terms=[term],
+        metro=("Vancouver", "Burnaby"), **kw,
+    ), get
+
+
+def test_avature_search_items_and_details():
+    res, get = av_fetch(
+        "data scientist",
+        {
+            av_search_url("data scientist"): [AV_SEARCH],
+            AV_1001: [AV_HTML],
+        },
+        have_details={"1002"},
+    )
+    assert res.outcome == "ok" and res.ats == "avature" and res.board == AV_HOST
+    by_id = {p.posting_id: p for p in res.postings}
+    assert set(by_id) == {"1001", "1002"}
+    ds = by_id["1001"]
+    assert (ds.title, ds.url, ds.posting_id) == (
+        "Data Scientist", AV_1001, "1001",
+    )  # fmt: skip
+    assert (ds.location, ds.city, ds.country) == (
+        "Canada, British Columbia, Vancouver", "Vancouver", "Canada",
+    )  # fmt: skip
+    assert "Build models with Python and SQL." in ds.description
+    assert "Own the data pipeline." in ds.description
+    assert ds.published_at == "2026-05-12"
+    assert by_id["1002"].city == "Burnaby"
+    # Details were fetched for the kept job only.
+    assert AV_1001 in get.urls and AV_1002 not in get.urls
+
+
+def test_avature_paginates_each_search_to_a_fixed_end(monkeypatch):
+    monkeypatch.setattr(ats, "AVATURE_MAX_PAGES_PER_TERM", 3)
+    urls = [av_search_url("engineer", n) for n in range(0, 6, 2)]  # 2 items a page
+    res, get = av_fetch(
+        "engineer", {urls[0]: [av_page()], urls[1]: [av_page()], urls[2]: [av_page()]},
+        have_details={"1001", "1002"},
+    )
+    assert res.outcome == "ok"
+    assert [u for u in get.urls if "SearchJobs" in u] == urls[:3]
+
+
+def test_avature_stops_at_the_cap(monkeypatch):
+    monkeypatch.setattr(ats, "AVATURE_MAX_PAGES_PER_TERM", 2)
+    urls = [av_search_url("engineer", n) for n in (0, 2, 4)]
+    res, get = av_fetch(
+        "engineer", {u: [av_page()] for u in urls}, have_details={"1001", "1002"}
+    )
+    assert [u for u in get.urls if "SearchJobs" in u] == urls[:2]
+    assert res.outcome == "ok"
+
+
+def test_avature_no_next_link_ends_pagination():
+    res, get = av_fetch(
+        "engineer", {av_search_url("engineer"): [AV_SEARCH]}, have_details={"1001", "1002"}
+    )
+    assert [u for u in get.urls if "SearchJobs" in u] == [av_search_url("engineer")]
+
+
+def test_avature_uses_every_configured_term():
+    get = FakeGet(
+        {av_search_url("data"): [AV_SEARCH], av_search_url("engineer"): [AV_SEARCH]}
+    )
+    res = ats.fetch_board(
+        "avature", AV_HOST, get=get, sleep=lambda s: None,
+        terms=["data", "engineer"], metro=("Vancouver",), have_details={"1001", "1002"},
+    )  # fmt: skip
+    assert res.outcome == "ok"
+    assert [u for u in get.urls if "SearchJobs" in u] == [
+        av_search_url("data"), av_search_url("engineer"),
+    ]  # fmt: skip
+
+
+def test_avature_detail_html_page():
+    base = ats.BoardPosting("avature", AV_HOST, "1001", "Data Scientist", AV_1001)
+    bp = ats.parse_avature_detail(AV_HTML, base, ("Vancouver",))
+    assert bp.title == "Data Scientist"
+    assert (bp.location, bp.city, bp.country) == (
+        "Canada, British Columbia, Vancouver", "Vancouver", "Canada",
+    )  # fmt: skip
+    assert "Build models with Python and SQL." in bp.description
+    assert bp.published_at == "2026-05-12"
+
+
+def test_avature_detail_ea_html_page():
+    base = ats.BoardPosting("avature", AV_HOST, "2002", "Senior Data Analyst", AV_1002)
+    bp = ats.parse_avature_detail(AV_EA, base, ("Vancouver", "Burnaby"))
+    assert bp.title == "Senior Data Analyst"
+    assert (bp.location, bp.city) == ("Burnaby, British Columbia, Canada", "Burnaby")
+    assert bp.workplace == "hybrid"
+    assert "Analyse player data with SQL and Python." in bp.description
+
+
+def test_avature_detail_jsonld_page():
+    base = ats.BoardPosting("avature", AV_HOST, "3003", "Old title", AV_1001)
+    bp = ats.parse_avature_detail(AV_JSONLD, base, ("Vancouver",))
+    assert bp.title == "Applied Machine Learning Developer"
+    assert (bp.location, bp.city, bp.country) == (
+        "Vancouver, British Columbia, Canada", "Vancouver", "Canada",
+    )  # fmt: skip
+    assert bp.workplace == "remote"
+    assert bp.published_at == "2026-05-12"
+    assert "Train and ship models." in bp.description
+
+
+def test_avature_skips_an_unusable_item_and_keeps_the_board():
+    bad = AV_SEARCH.replace(
+        '<a href="https://careers.fabrikam.example/en_US/careers/JobDetail/'
+        'Machine-Learning-Engineer/1002">',
+        '<a href="https://careers.fabrikam.example/en_US/careers/About">',
+    )
+    res, _ = av_fetch("data", {av_search_url("data"): [bad]}, have_details={"1001"})
+    assert res.outcome == "ok" and res.skipped == 1
+    assert [p.posting_id for p in res.postings] == ["1001"]
+
+
+def test_avature_a_page_with_no_usable_item_is_structural():
+    bad = AV_SEARCH.replace("JobDetail/Data-Scientist/1001", "About").replace(
+        "JobDetail/Machine-Learning-Engineer/1002", "Contact"
+    )
+    res, _ = av_fetch("data", {av_search_url("data"): [bad]})
+    assert res.outcome == "structural" and "all 2" in res.error
+
+
+def test_avature_unexpected_response_is_structural():
+    res, _ = av_fetch("data", {av_search_url("data"): [b"<html><body>oops</body></html>"]})
+    assert res.outcome == "structural" and "not a search page" in res.error
+
+
+@pytest.mark.parametrize(
+    ("error", "outcome"),
+    [
+        (HttpError(401), "restricted"),
+        (HttpError(403), "restricted"),
+        (HttpError(404), "structural"),
+        (HttpError(500), "transient"),
+        (TransportError("timeout"), "transient"),
+    ],
+)
+def test_avature_failures_map_like_other_boards(error, outcome):
+    res, _ = av_fetch("data", {av_search_url("data"): [error]})
+    assert res.outcome == outcome and not res.postings
+
+
+def test_avature_search_429_marks_the_board_throttled():
+    res, _ = av_fetch("data", {av_search_url("data"): [HttpError(429)]})
+    assert res.outcome == "transient" and res.throttled
+
+
+def test_avature_stops_fetching_details_after_a_429():
+    res, get = av_fetch(
+        "data scientist",
+        {av_search_url("data scientist"): [AV_SEARCH], AV_1001: [HttpError(429)]},
+    )
+    assert res.outcome == "ok"
+    assert res.throttled and res.details_failed == 1
+    assert AV_1002 not in get.urls
+
+
+def test_avature_fetches_a_workbc_posting_the_search_missed():
+    path = "/en_US/careers/JobDetail/Data-Scientist/9000"
+    url = f"https://{AV_HOST}{path}"
+    res, _ = av_fetch(
+        "data",
+        {av_search_url("data"): [AV_SEARCH], url: [AV_HTML]},
+        keep_ids={"9000"}, keep_paths={"9000": path},
+    )
+    bp = next(p for p in res.postings if p.posting_id == "9000")
+    assert bp.title == "Data Scientist" and bp.url == url
+    assert bp.description
+
+
+def test_avature_skips_detail_pages_already_saved():
+    res, get = av_fetch(
+        "data scientist",
+        {av_search_url("data scientist"): [AV_SEARCH]},
+        have_details={"1001", "1002"},
+    )
+    assert res.outcome == "ok"
+    assert AV_1001 not in get.urls and AV_1002 not in get.urls
+
+
+def test_avature_needs_a_host_and_terms():
+    res = ats.fetch_board("avature", "localhost", terms=["data"], get=FakeGet({}))
+    assert res.outcome == "structural" and "not an Avature host" in res.error
+    res = ats.fetch_board("avature", AV_HOST, terms=[], get=FakeGet({}))
+    assert res.outcome == "structural" and "terms" in res.error
+
+
+@pytest.mark.parametrize(
+    ("url", "path"),
+    [
+        (AV_1001, "/en_US/careers/JobDetail/Data-Scientist/1001"),
+        (
+            "https://careers.fabrikam.example/careers/JobDetail/Data-Scientist/1001?utm=x",
+            "/careers/JobDetail/Data-Scientist/1001",
+        ),
+        (AV_1002, None),  # a different posting id
+        ("https://careers.fabrikam.example/en_US/careers/About", None),
+    ],
+)
+def test_avature_job_path_from_a_workbc_link(url, path):
+    assert ats.avature_job_path(url, "1001") == path
