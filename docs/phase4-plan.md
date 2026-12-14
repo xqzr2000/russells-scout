@@ -1,6 +1,6 @@
 # Phase 4 plan: discovery and coverage
 
-Status: **planned** (2026-11-29). Architecture plan: [architecture-plan.md](architecture-plan.md)
+Status: **in progress** (planned 2026-11-29; 4.1–4.4 done 2026-12-07, 4.5 merged 2026-12-11; next 4.6 and 4.7). Architecture plan: [architecture-plan.md](architecture-plan.md)
 §9, §13, §17 (discussions 3 and 4: wider matching and scouting tools).
 
 **Goal:** Scout finds the relevant jobs its 10 title terms miss, and stops calling irrelevant
