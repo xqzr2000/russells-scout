@@ -15,6 +15,9 @@
     "applied scientist",
     "MLOps"
   ],
+  "enrich_skip_boards": [
+    "avature:careers.lululemon.com"
+  ],
   "area": {
     "metro": [
       "Vancouver", "Burnaby", "Richmond", "Surrey", "Coquitlam", "Port Coquitlam",

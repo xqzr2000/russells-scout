@@ -1,4 +1,4 @@
-"""Public job-board APIs: Ashby, Greenhouse, Lever, Workday, Amazon
+"""Public job-board APIs: Ashby, Greenhouse, Lever, Workday, Amazon, Avature
 (docs/phase1-plan.md §3 step 7).
 
 One GET per board returns every open posting on it; nothing needs a key.
@@ -50,6 +50,16 @@ Victoria. The site's "Work from Home" filter (`location[]=virtual-locations`) re
 Canadian postings for Scout's terms, so remote jobs are deliberately not searched: there is
 no bounded way to get them. Each result has the job's description already, so no job page
 is fetched. Items with no title or numeric id are skipped and counted.
+
+Avature career sites (EA, lululemon) are server-rendered HTML, not an API. A board is the
+site's host; the search page takes a keyword, `jobRecordsPerPage` and `jobOffset`. It is
+searched once per configured term, at most `AVATURE_MAX_PAGES_PER_TERM` pages, and each
+result links to a `/careers/JobDetail/<slug>/<id>` page fetched only for postings Scout
+would keep (or whose WorkBC link it is, and whose description is not saved yet). The detail
+page's schema.org JobPosting JSON-LD is read when present, otherwise the HTML fields
+(location, work model, description, created date). A single unusable search item is skipped
+and counted; a page with no usable items, or one that is neither results nor a SearchJobs
+page, is structural. HTTP 429 stops that board for the run.
 """
 
 from __future__ import annotations
@@ -63,7 +73,7 @@ import urllib.request
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from urllib.parse import quote, urlparse
+from urllib.parse import quote, urljoin, urlparse
 
 from scout.pipeline import classify
 from scout.sources.workbc import USER_AGENT, HttpError, TransportError, retry_after_seconds
@@ -99,7 +109,22 @@ AMAZON = (
     "&location%5B%5D=vancouvervictoria-canada&result_limit={limit}&offset={offset}&sort=recent"
 )
 AMAZON_PAGE_SIZE = 50
-SUPPORTED = ("ashby", "greenhouse", "lever", "workday", "amazon")
+# Avature career sites (EA, lululemon) are server-rendered HTML, not an API. The search page
+# takes a keyword, a page size and an offset; a result item links to the JobDetail page that
+# holds the description. Both sites use the en_US locale and `jobRecordsPerPage` is a hint
+# (lululemon returns 10 a page whatever it is asked for), so paging stops at the page's
+# "next" link or the cap below. The board name is the site's host, like Amazon's.
+AVATURE_LOCALE = "en_US"
+AVATURE = (
+    "https://{host}/{locale}/careers/SearchJobs/?search={term}"
+    "&jobRecordsPerPage={limit}&jobOffset={offset}"
+)
+AVATURE_PAGE_SIZE = 20
+AVATURE_MAX_PAGES_PER_TERM = 3
+# Only real hostnames are ever contacted (the board comes from a posting's link).
+AVATURE_HOST = re.compile(r"(?:[a-z0-9-]+\.)+[a-z]{2,}")
+AVATURE_ID = re.compile(r"/careers/JobDetail/[^/?#\"]{1,300}/(\d+)")
+SUPPORTED = ("ashby", "greenhouse", "lever", "workday", "amazon", "avature")
 
 Get = Callable[[str], bytes]
 Post = Callable[[str, bytes], bytes]
@@ -282,6 +307,395 @@ def parse_amazon_item(item: object) -> BoardPosting:
         description=text_from_html(item.get("description")),
         published_at=_amazon_date(item.get("posted_date")),
     )
+
+
+_AVATURE_ARTICLE = re.compile(
+    r'<article\b[^>]*class="[^"]*\barticle--result\b[^"]*"[^>]*>', re.IGNORECASE
+)
+_AVATURE_H3 = re.compile(r"<h3\b[^>]*>(.*?)</h3>", re.DOTALL | re.IGNORECASE)
+_AVATURE_LOCATION = re.compile(
+    r'<span[^>]*class="[^"]*\blist-item-location\b[^"]*"[^>]*>(.*?)</span>',
+    re.DOTALL | re.IGNORECASE,
+)
+_AVATURE_SUBTITLE = re.compile(
+    r'<div[^>]*class="[^"]*\barticle__header__text__subtitle\b[^"]*"[^>]*>(.*?)</div>',
+    re.DOTALL | re.IGNORECASE,
+)
+_AVATURE_DETAIL_LOCATION = re.compile(
+    r"<strong>\s*Locations?\s*</strong>\s*:\s*(.*?)(?:<br\s*/?>|</div>)",
+    re.DOTALL | re.IGNORECASE,
+)
+_AVATURE_FIELD = re.compile(
+    r'<span[^>]*data-map="item-title"[^>]*>(.*?)</span>\s*'
+    r'<span[^>]*data-map="item-value"[^>]*>(.*?)</span>',
+    re.DOTALL | re.IGNORECASE,
+)
+_AVATURE_WORK_MODEL = re.compile(
+    r"<div[^>]*field__label[^>]*>\s*Work Model\s*</div>\s*"
+    r"<div[^>]*field__value[^>]*>(.*?)</div>",
+    re.DOTALL | re.IGNORECASE,
+)
+_AVATURE_ITEMPROP = re.compile(
+    r'<div[^>]*itemprop="description"[^>]*>(.*?)</div>', re.DOTALL | re.IGNORECASE
+)
+_AVATURE_DESCRIPTION_HEAD = re.compile(
+    r"Description\s*(?:&amp;|&)\s*Requirements\s*</h3>", re.IGNORECASE
+)
+_AVATURE_JSONLD = re.compile(
+    r'<script[^>]*type="application/ld\+json"[^>]*>(.*?)</script>',
+    re.DOTALL | re.IGNORECASE,
+)
+_AVATURE_CREATED = re.compile(r"created\s+(\d{1,2})-([A-Za-z]{3})-(\d{4})", re.IGNORECASE)
+_MONTHS = {
+    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+    "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+}  # fmt: skip
+
+
+def _avature_text(fragment: str | None) -> str | None:
+    return " ".join((text_from_html(fragment) or "").split()) or None
+
+
+def _avature_articles(page: str) -> list[str]:
+    """The result items' inner HTML; ValueError if the page is not a search-results page."""
+    items = []
+    for m in _AVATURE_ARTICLE.finditer(page):
+        end = page.find("</article>", m.end())
+        if end < 0:
+            raise ValueError("result item is not closed")
+        items.append(page[m.end() : end])
+    if not items and "SearchJobs" not in page:
+        raise ValueError("not a search page")
+    return items
+
+
+def _avature_city(location: str | None, metro: Iterable[str]) -> str | None:
+    # lululemon writes "Canada · British Columbia · Vancouver"; Workday's splitter wants
+    # commas.
+    return _workday_city(re.sub(r"[·•]", ",", location or ""), metro)
+
+
+def _avature_country(location: str | None) -> str | None:
+    loc = (location or "").casefold()
+    if "canada" in loc:
+        return "Canada"
+    if "united states" in loc or re.search(r"\busa?\b", loc):
+        return "United States"
+    return None
+
+
+def parse_avature_item(segment: str, board: str) -> BoardPosting:
+    """One search result. Raises ValueError when it has no title, link or posting id."""
+    heading = _AVATURE_H3.search(segment)
+    if not heading:
+        raise ValueError("no title")
+    link = re.search(r'<a\b[^>]*href="([^"]+)"[^>]*>(.*?)</a>', heading.group(1), re.DOTALL)
+    if not link:
+        raise ValueError("no link")
+    href = html.unescape(link.group(1))
+    title = _avature_text(link.group(2))
+    if not title:
+        raise ValueError("no title")
+    m = AVATURE_ID.search(href)
+    if not m:
+        raise ValueError("no posting id")
+    url = urljoin(f"https://{board}/", href)
+    # The job page is fetched later, so only a link on the board's own host is used.
+    parsed = urlparse(url)
+    if parsed.scheme not in ("https", "http") or (parsed.hostname or "") != board.casefold():
+        raise ValueError("link to another host")
+    location = None
+    found = _AVATURE_LOCATION.search(segment) or _AVATURE_SUBTITLE.search(segment)
+    if found:
+        location = _avature_text(found.group(1))
+    return BoardPosting(
+        ats="avature",
+        board=board,
+        posting_id=m.group(1),
+        title=title,
+        url=url,
+        location=location,
+        city=_avature_city(location, ()),
+        country=_avature_country(location),
+    )
+
+
+def _avature_jsonld(page: str) -> dict | None:
+    def objects(data):
+        if isinstance(data, list):
+            for item in data:
+                yield from objects(item)
+        elif isinstance(data, dict):
+            graph = data.get("@graph")
+            if isinstance(graph, list):
+                for item in graph:
+                    yield from objects(item)
+            yield data
+
+    for m in _AVATURE_JSONLD.finditer(page):
+        try:
+            data = json.loads(html.unescape(m.group(1)))
+        except (json.JSONDecodeError, ValueError):
+            continue
+        for obj in objects(data):
+            if not isinstance(obj, dict):
+                continue
+            types = obj.get("@type")
+            types = types if isinstance(types, list) else [types]
+            if any(str(t).casefold() == "jobposting" for t in types):
+                return obj
+    return None
+
+
+def _avature_jsonld_location(value: object, metro: Iterable[str]) -> str | None:
+    places = value if isinstance(value, list) else [value]
+    texts = []
+    for place in places:
+        if isinstance(place, str):
+            if place.strip():
+                texts.append(place.strip())
+            continue
+        if not isinstance(place, dict):
+            continue
+        address = place.get("address") if isinstance(place.get("address"), dict) else {}
+        country = address.get("addressCountry")
+        if isinstance(country, dict):
+            country = country.get("name")
+        parts = [address.get("addressLocality"), address.get("addressRegion"), country]
+        text = ", ".join(p.strip() for p in parts if isinstance(p, str) and p.strip())
+        if text:
+            texts.append(text)
+    for text in texts:
+        if _workday_metro_city(text, metro):
+            return text
+    return texts[0] if texts else None
+
+
+def _avature_iso_date(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    s = value.strip()
+    m = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?", s)
+    if m:
+        return f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+    m = re.fullmatch(r"(\d{1,2})-([A-Za-z]{3})-(\d{4})", s)
+    if m and m.group(2).casefold() in _MONTHS:
+        return f"{m.group(3)}-{_MONTHS[m.group(2).casefold()]:02d}-{int(m.group(1)):02d}"
+    return None
+
+
+def _avature_detail_jsonld(info: dict, bp: BoardPosting, metro: Iterable[str]) -> BoardPosting:
+    title = " ".join(str(info.get("title") or "").split())
+    description = info.get("description")
+    description = text_from_html(description) if isinstance(description, str) else None
+    if not title and not description:
+        raise ValueError("not a job page")
+    location = _avature_jsonld_location(info.get("jobLocation"), metro) or bp.location
+    remote = str(info.get("jobLocationType") or "").casefold()
+    workplace = "remote" if "telecommute" in remote or "remote" in remote else "unknown"
+    return replace(
+        bp,
+        title=title or bp.title,
+        url=bp.url or (info.get("url") if isinstance(info.get("url"), str) else None),
+        location=location,
+        city=_avature_city(location, metro) or bp.city,
+        country=_avature_country(location) or bp.country,
+        workplace=_workday_workplace(workplace, location),
+        description=description or bp.description,
+        published_at=_avature_iso_date(info.get("datePosted")) or bp.published_at,
+    )
+
+
+def _avature_detail_html(page: str, bp: BoardPosting, metro: Iterable[str]) -> BoardPosting:
+    title = None
+    for pattern in (
+        r'<h2[^>]*class="[^"]*\bsection__text__title\b[^"]*"[^>]*>(.*?)</h2>',
+        r'<h2[^>]*class="[^"]*\bbanner__text__title\b[^"]*"[^>]*>(.*?)</h2>',
+    ):
+        m = re.search(pattern, page, re.DOTALL | re.IGNORECASE)
+        if m:
+            title = _avature_text(m.group(1))
+            if title:
+                break
+    location = None
+    m = _AVATURE_DETAIL_LOCATION.search(page)
+    if m:
+        location = _avature_text(m.group(1))
+    else:
+        parts = []
+        for label, value in _AVATURE_FIELD.findall(page):
+            label = (_avature_text(label) or "").casefold()
+            value = _avature_text(value)
+            if value and any(k in label for k in ("location", "city", "province", "state")):
+                parts.append(value)
+        if parts:
+            location = ", ".join(parts)
+    description = None
+    m = _AVATURE_ITEMPROP.search(page)
+    if m:
+        description = text_from_html(m.group(1))
+    if not description:
+        head = _AVATURE_DESCRIPTION_HEAD.search(page)
+        if head:
+            end = page.find("</article>", head.end())
+            description = text_from_html(page[head.end() : end if end >= 0 else None])
+    if not title and not description:
+        raise ValueError("not a job page")
+    work_model = _AVATURE_WORK_MODEL.search(page)
+    created = _AVATURE_CREATED.search(page)
+    return replace(
+        bp,
+        title=title or bp.title,
+        location=location or bp.location,
+        city=_avature_city(location, metro) or bp.city,
+        country=_avature_country(location) or bp.country,
+        workplace=_workday_workplace(
+            _avature_text(work_model.group(1)) if work_model else None, location or bp.location
+        ),
+        description=description or bp.description,
+        published_at=(
+            _avature_iso_date(f"{created.group(1)}-{created.group(2)}-{created.group(3)}")
+            if created
+            else None
+        )
+        or bp.published_at,
+    )
+
+
+def parse_avature_detail(page: str, bp: BoardPosting, metro: Iterable[str]) -> BoardPosting:
+    """A JobDetail page: schema.org JSON-LD when the site has it, the HTML fields otherwise."""
+    info = _avature_jsonld(page)
+    if info is not None:
+        return _avature_detail_jsonld(info, bp, metro)
+    return _avature_detail_html(page, bp, metro)
+
+
+def avature_job_path(url: str | None, posting_id: str) -> str | None:
+    """The `/…/careers/JobDetail/<slug>/<id>` path of a WorkBC posting's Avature link."""
+    if not url:
+        return None
+    path = urlparse(url).path.rstrip("/")
+    m = re.fullmatch(r"/(?:[a-z]{2}_[A-Z]{2}/)?careers/JobDetail/[^/?#]{1,300}/(\d+)", path)
+    if not m or m.group(1) != posting_id or ".." in path:
+        return None
+    return path
+
+
+def _fetch_avature(
+    board: str,
+    *,
+    terms: Iterable[str],
+    metro: Iterable[str],
+    keep_ids: set[str],
+    keep_paths: dict[str, str],
+    have_details: set[str],
+    get: Get,
+    sleep,
+) -> BoardResult:
+    res = BoardResult("avature", board)
+    host = board.casefold()
+    if not AVATURE_HOST.fullmatch(host):
+        res.outcome, res.error = "structural", f"not an Avature host: {board!r}"
+        return res
+    terms = tuple(terms)
+    if not terms:
+        res.outcome, res.error = "structural", "avature search needs terms"
+        return res
+    metro = tuple(metro)
+    seen: dict[str, BoardPosting] = {}
+    for term in terms:
+        offset = 0
+        pages = 0
+        while True:
+            pages += 1
+            res.url = AVATURE.format(
+                host=host, locale=AVATURE_LOCALE, term=quote(term, safe=""),
+                limit=AVATURE_PAGE_SIZE, offset=offset,
+            )  # fmt: skip
+            raw, error, status = _get_with_retries(res.url, get, sleep)
+            if raw is None:
+                res.outcome, res.error, res.postings = _outcome_for_status(status), error, []
+                res.throttled = status == 429
+                return res
+            page = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw
+            try:
+                items = _avature_articles(page)
+            except ValueError as e:
+                res.outcome, res.error, res.postings = (
+                    "structural", f"unexpected response: {e}", [],
+                )  # fmt: skip
+                return res
+            usable = 0
+            for segment in items:
+                try:
+                    bp = parse_avature_item(segment, host)
+                except ValueError:
+                    # A single odd item must not lose the board; a page where every item
+                    # is unusable is a real format change (below).
+                    res.skipped += 1
+                    continue
+                usable += 1
+                seen.setdefault(bp.posting_id, bp)
+            if items and not usable:
+                res.outcome = "structural"
+                res.error = f"unexpected response: all {len(items)} postings on page are unusable"
+                res.postings = []
+                return res
+            offset += len(items)
+            if not items or "paginationNextLink" not in page or pages >= AVATURE_MAX_PAGES_PER_TERM:
+                break
+            sleep(1.0)
+        sleep(1.0)
+    # Details only for the postings Scout would keep (and any WorkBC posting on the board),
+    # not for those whose description is already saved.
+    wanted = [
+        p
+        for p, bp in seen.items()
+        if p not in have_details and (p in keep_ids or _workday_keep(bp, terms, metro))
+    ]
+    for n, posting_id in enumerate(wanted):
+        bp = seen[posting_id]
+        sleep(1.0)
+        raw, _error, status = _get_with_retries(bp.url, get, sleep)
+        if raw is None and status == 429:
+            res.throttled = True
+            res.details_failed += len(wanted) - n
+            break
+        if raw is None:
+            res.details_failed += 1
+            continue
+        try:
+            seen[posting_id] = parse_avature_detail(
+                raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw, bp, metro
+            )
+        except ValueError:
+            res.details_failed += 1
+    # WorkBC postings the capped search didn't reach: fetch the job page from their link.
+    missing = [
+        (p, path)
+        for p, path in keep_paths.items()
+        if p not in seen and p in keep_ids and p not in have_details
+    ]
+    for posting_id, path in [] if res.throttled else missing:
+        sleep(1.0)
+        url = f"https://{host}{path}"
+        raw, _error, status = _get_with_retries(url, get, sleep)
+        if raw is None:
+            res.details_failed += 1
+            if status == 429:
+                res.throttled = True
+                break
+            continue
+        base = BoardPosting("avature", host, posting_id, title="", url=url)
+        try:
+            seen[posting_id] = parse_avature_detail(
+                raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw, base, metro
+            )
+        except ValueError:
+            res.details_failed += 1
+    res.postings = list(seen.values())
+    res.outcome, res.error = ("ok" if res.postings else "empty"), None
+    return res
 
 
 def parse_ashby(board: str, data: object) -> list[BoardPosting]:
@@ -901,10 +1315,12 @@ def fetch_board(
 ) -> BoardResult:
     """Fetch and parse one board. Never raises for HTTP or data problems.
 
-    `host`, `terms`, `metro`, `keep_ids` and `keep_paths` are used by Workday only: the host
-    comes from a posting's link or the employer, and the rest from the search config and saved
-    postings (`keep_paths`: posting id -> `/job/…` path of a WorkBC posting's link;
-    `have_details`: posting ids whose details are already saved, so no detail page for them).
+    `host` is used by Workday only (it comes from a posting's link or the employer); `terms`,
+    `metro`, `keep_ids`, `keep_paths` and `have_details` are used by Workday and Avature and
+    come from the search config and saved postings (`keep_paths`: posting id -> the board
+    path of a WorkBC posting's link, `/job/…` for Workday or `/…/careers/JobDetail/…` for
+    Avature; `have_details`: posting ids whose details are already saved, so no detail page
+    for them).
     """
     if ats not in SUPPORTED:
         return BoardResult(ats, board, "structural", error=f"unsupported ATS {ats!r}")
@@ -915,6 +1331,12 @@ def fetch_board(
             board, host=host, terms=terms, metro=metro, keep_ids=set(keep_ids),
             keep_paths=dict(keep_paths or {}), have_details=set(have_details),
             get=get, post=post, sleep=sleep,
+        )  # fmt: skip
+    if ats == "avature":
+        return _fetch_avature(
+            board, terms=terms, metro=metro, keep_ids=set(keep_ids),
+            keep_paths=dict(keep_paths or {}), have_details=set(have_details),
+            get=get, sleep=sleep,
         )  # fmt: skip
     res = BoardResult(ats, board)
     raw = None

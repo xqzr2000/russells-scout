@@ -1,4 +1,4 @@
-status: open
+status: done
 branch: agent/0004-avature
 
 # 0004: Avature career sites (EA and lululemon) in enrichment

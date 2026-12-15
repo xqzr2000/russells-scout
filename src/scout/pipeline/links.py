@@ -5,7 +5,7 @@ posting's jump link, and makes a canonical form of the link for duplicate checks
 `normalize_employer(name)` makes the key used to merge employer name variants.
 
 ATS values: ashby, greenhouse, lever, workday, smartrecruiters, workable, oracle, rippling,
-comeet, kula, gohire, amazon, custom (anything else), jobbank (no link).
+comeet, kula, gohire, amazon, avature, custom (anything else), jobbank (no link).
 """
 
 from __future__ import annotations
@@ -122,6 +122,12 @@ def classify_link(url: str | None) -> LinkInfo:
         rest = seg[1:] if len(seg) > 1 and re.fullmatch(r"[a-z]{2}", seg[0]) else seg
         if len(rest) > 1 and rest[0] == "jobs" and rest[1].isdigit():
             return info("amazon", "amazon", rest[1])
+
+    # Avature: [{locale}/]careers/JobDetail/{slug}/{numeric id}. The same job can be listed
+    # under different slugs; the numeric id is what identifies it.
+    rest = seg[1:] if seg and re.fullmatch(r"[a-z]{2}_[A-Z]{2}", seg[0]) else seg
+    if len(rest) == 4 and rest[0] == "careers" and rest[1] == "JobDetail" and rest[3].isdigit():
+        return info("avature", host, rest[3])
 
     return info("custom")
 

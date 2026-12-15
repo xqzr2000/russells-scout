@@ -71,6 +71,18 @@ from scout.pipeline.links import canonical_url, classify_link, normalize_employe
         ("https://careers.kula.ai/fabrikam/jobs/62748", "kula", "fabrikam", "62748"),
         ("https://jobs.gohire.io/northwind/data-analyst-123", "gohire", "northwind",
          "data-analyst-123"),
+        (
+            "https://careers.fabrikam.example/en_US/careers/JobDetail/Data-Scientist/12345",
+            "avature", "careers.fabrikam.example", "12345",
+        ),
+        (
+            "https://jobs.contoso.example/careers/JobDetail/Senior-Data-Scientist/678?utm=x",
+            "avature", "jobs.contoso.example", "678",
+        ),
+        (
+            "https://careers.fabrikam.example/en_US/careers/JobDetail/Other-Slug/12345",
+            "avature", "careers.fabrikam.example", "12345",
+        ),
         ("https://www.amazon.jobs/en/jobs/10460889", "amazon", "amazon", "10460889"),
         (
             "https://www.amazon.jobs/en/jobs/10460889/fabrikam-data-scientist",
@@ -97,6 +109,29 @@ def test_amazon_canonical_url_is_unchanged():
     assert info.canonical_url == canonical_url(url)
     assert info.canonical_url == (
         "https://www.amazon.jobs/en/jobs/10460889/fabrikam-data-scientist"
+    )
+
+
+def test_avature_canonical_url_and_same_id_across_slugs():
+    a = "https://careers.fabrikam.example/en_US/careers/JobDetail/Data-Scientist/12345"
+    b = (
+        "https://careers.fabrikam.example/en_US/careers/JobDetail/Other-Slug/12345"
+        "?utm_source=workbc"
+    )
+    first, second = classify_link(a), classify_link(b)
+    assert first.posting_id == second.posting_id == "12345"
+    assert first.canonical_url == canonical_url(a) == a
+    assert second.canonical_url == (
+        "https://careers.fabrikam.example/en_US/careers/JobDetail/Other-Slug/12345"
+    )
+    # No locale is the same board and posting.
+    no_locale = classify_link(
+        "https://careers.fabrikam.example/careers/JobDetail/Data-Scientist/12345"
+    )
+    assert (no_locale.ats, no_locale.board, no_locale.posting_id) == (
+        "avature",
+        "careers.fabrikam.example",
+        "12345",
     )
 
 

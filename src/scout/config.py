@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,6 +21,8 @@ LIMITS = {
 }
 MIN_DELAY_SECONDS = 0.5  # never hit WorkBC faster than twice a second
 MAX_TERM_LENGTH = 100
+# An enrich board key: the ATS name, a colon, the board (no spaces).
+BOARD_KEY = re.compile(r"[a-z]+:\S+")
 
 
 class ConfigError(Exception):
@@ -49,6 +52,11 @@ class SearchConfig:
     # Phase 4.1: candidate titles searched like the terms, to measure what the terms miss.
     # A posting only they find is a possible match, never strong (docs/phase4-plan.md §3).
     explore_terms: tuple[str, ...] = ()
+    # Job boards enrichment leaves alone ("ats:board", e.g. "avature:careers.lululemon.com"):
+    # a site that refuses Scout (task 0004: lululemon's never answers Scout's user agent).
+    # Not tried means no failure is recorded, so the agent's repair gate never sees them.
+    # `scout enrich --board` still tries one when it is named.
+    enrich_skip_boards: tuple[str, ...] = ()
 
     @property
     def all_terms(self) -> tuple[str, ...]:
@@ -119,7 +127,10 @@ def parse(raw: object, path: Path | str = "search.json") -> SearchConfig:
             raise fail(field, f"must be a whole number from {lo} to {hi} (got {value!r})")
         return value
 
-    top = obj(raw, "the file", {"terms", "area", "sweep"}, optional={"explore_terms"})
+    top = obj(
+        raw, "the file", {"terms", "area", "sweep"},
+        optional={"explore_terms", "enrich_skip_boards"},
+    )  # fmt: skip
     area = obj(top["area"], "area", {"metro", "include_remote", "keep_other_bc"})
     sweep = obj(top["sweep"], "sweep", {"page_size", "max_pages_per_term", "delay_seconds"})
 
@@ -133,10 +144,15 @@ def parse(raw: object, path: Path | str = "search.json") -> SearchConfig:
     for i, t in enumerate(explore):
         if t.casefold() in known:
             raise fail(f"explore_terms[{i}]", f"repeats {t!r} from terms")
+    skip = strings(top.get("enrich_skip_boards", []), "enrich_skip_boards", empty_ok=True)
+    for i, b in enumerate(skip):
+        if not BOARD_KEY.fullmatch(b.casefold()):
+            raise fail(f"enrich_skip_boards[{i}]", f"must look like ats:board (got {b!r})")
 
     return SearchConfig(
         terms=terms,
         explore_terms=explore,
+        enrich_skip_boards=tuple(b.casefold() for b in skip),
         area=AreaSettings(
             metro=strings(area["metro"], "area.metro"),
             include_remote=boolean(area["include_remote"], "area.include_remote"),

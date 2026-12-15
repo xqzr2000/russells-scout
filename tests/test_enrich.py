@@ -343,6 +343,77 @@ def test_enrichment_passes_workday_host(conn, monkeypatch):
     assert kw["terms"] == CFG.terms and kw["metro"] == CFG.area.metro
 
 
+@needs_db
+def test_enrichment_passes_avature_ids_paths_and_saved_details(conn, monkeypatch):
+    """An Avature board is the link's host; its WorkBC ids and link paths are passed along."""
+    jobs = WORKBC + [
+        wjob(5, "Data Scientist", "Fabrikam",
+             "https://careers.fabrikam.example/en_US/careers/JobDetail/Data-Scientist/7001")
+    ]  # fmt: skip
+    sweep_save(conn, jobs)
+    calls = []
+
+    def fake_fetch_board(ats_name, board, **kw):
+        calls.append((ats_name, board, kw))
+        return ats.BoardResult(ats_name, board)
+
+    monkeypatch.setattr(ats, "fetch_board", fake_fetch_board)
+    run(conn)
+    avature = [c for c in calls if c[0] == "avature"]
+    assert len(avature) == 1
+    _, board, kw = avature[0]
+    assert board == "careers.fabrikam.example"
+    assert kw["keep_ids"] == {"7001"}
+    assert kw["keep_paths"] == {"7001": "/en_US/careers/JobDetail/Data-Scientist/7001"}
+    assert kw["have_details"] == set()
+    assert kw["terms"] == CFG.terms and kw["metro"] == CFG.area.metro
+    conn.execute("UPDATE postings SET description = 'saved' WHERE ats_posting_id = '7001'")
+    calls.clear()
+    run(conn)
+    _, _, kw = [c for c in calls if c[0] == "avature"][0]
+    assert kw["have_details"] == {"7001"}
+
+
+@needs_db
+def test_enrichment_leaves_skipped_boards_alone(conn, monkeypatch):
+    """A board in search.json's enrich_skip_boards isn't tried and records no failure."""
+    jobs = WORKBC + [
+        wjob(5, "Data Scientist", "Fabrikam",
+             "https://careers.fabrikam.example/en_US/careers/JobDetail/Data-Scientist/7001")
+    ]  # fmt: skip
+    sweep_save(conn, jobs)
+    calls = []
+
+    def fake_fetch_board(ats_name, board, **kw):
+        calls.append((ats_name, board))
+        return ats.BoardResult(ats_name, board, "transient", error="timed out")
+
+    monkeypatch.setattr(ats, "fetch_board", fake_fetch_board)
+    cfg = replace(CFG, enrich_skip_boards=("avature:careers.fabrikam.example",))
+    stats = enrich.enrich(conn, cfg, get=boards(), sleep=lambda s: None)
+    assert ("avature", "careers.fabrikam.example") not in calls and calls
+    assert stats.skipped == ["avature:careers.fabrikam.example"]
+    assert (
+        conn.execute(
+            "SELECT count(*) FROM sources WHERE name = 'avature:careers.fabrikam.example'"
+        ).fetchone()[0]
+        == 0
+    )
+    notes = conn.execute("SELECT notes FROM scout_runs WHERE id = %s", (stats.run_id,)).fetchone()[
+        0
+    ]
+    assert notes.endswith(", 1 skipped by config")
+    lines = []
+    enrich.report(stats, out=lines.append)
+    assert any("enrich_skip_boards: 1 (avature:careers.fabrikam.example)" in x for x in lines)
+    # Naming the board tries it anyway.
+    calls.clear()
+    stats = enrich.enrich(
+        conn, cfg, get=boards(), sleep=lambda s: None, only=["avature:careers.fabrikam.example"]
+    )
+    assert calls == [("avature", "careers.fabrikam.example")] and stats.skipped == []
+
+
 WORKDAY_JOBS = [
     wjob(5, "Data Scientist", "Contoso",
          "https://contoso.wd3.myworkdayjobs.com/Jobs/job/Vancouver-BC/Data-Scientist_R7"),

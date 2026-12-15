@@ -95,3 +95,26 @@ def test_explore_terms():
 def test_bad_explore_terms(explore, problem):
     with pytest.raises(config.ConfigError, match=re.escape(problem)):
         parsed(lambda r: r.update(explore_terms=explore))
+
+
+def test_enrich_skip_boards():
+    cfg = config.load(REPO / "config" / "search.json")
+    # lululemon's site never answers Scout's user agent (task 0004, 2026-12-14).
+    assert cfg.enrich_skip_boards == ("avature:careers.lululemon.com",)
+    assert parsed(lambda r: r.pop("enrich_skip_boards")).enrich_skip_boards == ()
+    upper = parsed(lambda r: r.update(enrich_skip_boards=["Workday:Acme/External"]))
+    assert upper.enrich_skip_boards == ("workday:acme/external",)
+
+
+@pytest.mark.parametrize(
+    "skip, problem",
+    [
+        (["careers.lululemon.com"], "enrich_skip_boards[0] must look like ats:board"),
+        (["avature: x"], "enrich_skip_boards[0] must look like ats:board"),
+        (["ashby:a", "ASHBY:A"], "enrich_skip_boards[1] repeats 'ASHBY:A'"),
+        ("ashby:a", "enrich_skip_boards must be a non-empty list of strings"),
+    ],
+)
+def test_bad_enrich_skip_boards(skip, problem):
+    with pytest.raises(config.ConfigError, match=re.escape(problem)):
+        parsed(lambda r: r.update(enrich_skip_boards=skip))
