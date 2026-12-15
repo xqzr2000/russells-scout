@@ -80,6 +80,7 @@ class EnrichStats:
     not_found: list[str] = field(default_factory=list)
     boards: list[BoardStats] = field(default_factory=list)
     deferred: list[str] = field(default_factory=list)  # boards not tried: platform throttling
+    skipped: list[str] = field(default_factory=list)  # not tried: search.json enrich_skip_boards
     dup_groups: int = 0
     suspicious: int = 0
 
@@ -443,7 +444,12 @@ def enrich(
     # Platforms whose last THROTTLE_STRIKES boards in a row answered HTTP 429 in this run.
     strikes: dict[str, int] = {}
     cooling = set() if only else _cooling_down(conn)
+    # Boards that refuse Scout (search.json enrich_skip_boards); naming one with --board tries it.
+    skip = set() if only else set(cfg.enrich_skip_boards)
     for n, (ats, board, host) in enumerate(boards):
+        if f"{ats}:{board}".casefold() in skip:
+            stats.skipped.append(f"{ats}:{board}")
+            continue
         if ats in cooling or strikes.get(ats, 0) >= THROTTLE_STRIKES:
             # All of a platform's boards share its API (every *.myworkdayjobs.com tenant),
             # so once it throttles Scout the rest would only collect 429s and keep the
@@ -531,6 +537,8 @@ def _run_notes(stats: EnrichStats) -> str:
     if stats.deferred:
         platforms = sorted({d.split(":", 1)[0] for d in stats.deferred})
         notes += f", {len(stats.deferred)} not tried: {', '.join(platforms)} throttling"
+    if stats.skipped:
+        notes += f", {len(stats.skipped)} skipped by config"
     return notes
 
 
@@ -590,4 +598,9 @@ def report(stats: EnrichStats, out=print, dry_run: bool = False) -> None:
         out(
             f"  not tried, the platform is throttling (HTTP 429): {len(stats.deferred)}"
             f" ({', '.join(stats.deferred)})"
+        )
+    if stats.skipped:
+        out(
+            f"  not tried, listed in search.json enrich_skip_boards: {len(stats.skipped)}"
+            f" ({', '.join(stats.skipped)})"
         )

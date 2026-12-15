@@ -399,6 +399,11 @@ def parse_avature_item(segment: str, board: str) -> BoardPosting:
     m = AVATURE_ID.search(href)
     if not m:
         raise ValueError("no posting id")
+    url = urljoin(f"https://{board}/", href)
+    # The job page is fetched later, so only a link on the board's own host is used.
+    parsed = urlparse(url)
+    if parsed.scheme not in ("https", "http") or (parsed.hostname or "") != board.casefold():
+        raise ValueError("link to another host")
     location = None
     found = _AVATURE_LOCATION.search(segment) or _AVATURE_SUBTITLE.search(segment)
     if found:
@@ -408,7 +413,7 @@ def parse_avature_item(segment: str, board: str) -> BoardPosting:
         board=board,
         posting_id=m.group(1),
         title=title,
-        url=urljoin(f"https://{board}/", href),
+        url=url,
         location=location,
         city=_avature_city(location, ()),
         country=_avature_country(location),

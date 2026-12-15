@@ -950,6 +950,18 @@ def test_avature_skips_an_unusable_item_and_keeps_the_board():
     assert [p.posting_id for p in res.postings] == ["1001"]
 
 
+def test_avature_skips_a_result_linking_to_another_host():
+    """Job pages are fetched from result links, so only the board's own host is used."""
+    other = AV_SEARCH.replace(
+        "https://careers.fabrikam.example/en_US/careers/JobDetail/Data-Scientist/1001",
+        "https://elsewhere.contoso.example/en_US/careers/JobDetail/Data-Scientist/1001",
+    )
+    res, get = av_fetch("data", {av_search_url("data"): [other]}, have_details={"1002"})
+    assert res.outcome == "ok" and res.skipped == 1
+    assert [p.posting_id for p in res.postings] == ["1002"]
+    assert not any("contoso" in u for u in get.urls)
+
+
 def test_avature_a_page_with_no_usable_item_is_structural():
     bad = AV_SEARCH.replace("JobDetail/Data-Scientist/1001", "About").replace(
         "JobDetail/Machine-Learning-Engineer/1002", "Contact"
