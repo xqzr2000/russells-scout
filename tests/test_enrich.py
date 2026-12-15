@@ -393,12 +393,15 @@ def test_enrichment_leaves_skipped_boards_alone(conn, monkeypatch):
     stats = enrich.enrich(conn, cfg, get=boards(), sleep=lambda s: None)
     assert ("avature", "careers.fabrikam.example") not in calls and calls
     assert stats.skipped == ["avature:careers.fabrikam.example"]
-    assert conn.execute(
-        "SELECT count(*) FROM sources WHERE name = 'avature:careers.fabrikam.example'"
-    ).fetchone()[0] == 0
-    notes = conn.execute(
-        "SELECT notes FROM scout_runs WHERE id = %s", (stats.run_id,)
-    ).fetchone()[0]
+    assert (
+        conn.execute(
+            "SELECT count(*) FROM sources WHERE name = 'avature:careers.fabrikam.example'"
+        ).fetchone()[0]
+        == 0
+    )
+    notes = conn.execute("SELECT notes FROM scout_runs WHERE id = %s", (stats.run_id,)).fetchone()[
+        0
+    ]
     assert notes.endswith(", 1 skipped by config")
     lines = []
     enrich.report(stats, out=lines.append)

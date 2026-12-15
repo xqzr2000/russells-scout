@@ -833,8 +833,13 @@ def av_page(marker=True):
 def av_fetch(term, responses, **kw):
     get = FakeGet(responses)
     return ats.fetch_board(
-        "avature", AV_HOST, get=get, sleep=lambda s: None, terms=[term],
-        metro=("Vancouver", "Burnaby"), **kw,
+        "avature",
+        AV_HOST,
+        get=get,
+        sleep=lambda s: None,
+        terms=[term],
+        metro=("Vancouver", "Burnaby"),
+        **kw,
     ), get
 
 
@@ -869,7 +874,8 @@ def test_avature_paginates_each_search_to_a_fixed_end(monkeypatch):
     monkeypatch.setattr(ats, "AVATURE_MAX_PAGES_PER_TERM", 3)
     urls = [av_search_url("engineer", n) for n in range(0, 6, 2)]  # 2 items a page
     res, get = av_fetch(
-        "engineer", {urls[0]: [av_page()], urls[1]: [av_page()], urls[2]: [av_page()]},
+        "engineer",
+        {urls[0]: [av_page()], urls[1]: [av_page()], urls[2]: [av_page()]},
         have_details={"1001", "1002"},
     )
     assert res.outcome == "ok"
@@ -879,9 +885,7 @@ def test_avature_paginates_each_search_to_a_fixed_end(monkeypatch):
 def test_avature_stops_at_the_cap(monkeypatch):
     monkeypatch.setattr(ats, "AVATURE_MAX_PAGES_PER_TERM", 2)
     urls = [av_search_url("engineer", n) for n in (0, 2, 4)]
-    res, get = av_fetch(
-        "engineer", {u: [av_page()] for u in urls}, have_details={"1001", "1002"}
-    )
+    res, get = av_fetch("engineer", {u: [av_page()] for u in urls}, have_details={"1001", "1002"})
     assert [u for u in get.urls if "SearchJobs" in u] == urls[:2]
     assert res.outcome == "ok"
 
@@ -894,9 +898,7 @@ def test_avature_no_next_link_ends_pagination():
 
 
 def test_avature_uses_every_configured_term():
-    get = FakeGet(
-        {av_search_url("data"): [AV_SEARCH], av_search_url("engineer"): [AV_SEARCH]}
-    )
+    get = FakeGet({av_search_url("data"): [AV_SEARCH], av_search_url("engineer"): [AV_SEARCH]})
     res = ats.fetch_board(
         "avature", AV_HOST, get=get, sleep=lambda s: None,
         terms=["data", "engineer"], metro=("Vancouver",), have_details={"1001", "1002"},
@@ -1011,7 +1013,8 @@ def test_avature_fetches_a_workbc_posting_the_search_missed():
     res, _ = av_fetch(
         "data",
         {av_search_url("data"): [AV_SEARCH], url: [AV_HTML]},
-        keep_ids={"9000"}, keep_paths={"9000": path},
+        keep_ids={"9000"},
+        keep_paths={"9000": path},
     )
     bp = next(p for p in res.postings if p.posting_id == "9000")
     assert bp.title == "Data Scientist" and bp.url == url

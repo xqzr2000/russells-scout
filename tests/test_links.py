@@ -129,7 +129,9 @@ def test_avature_canonical_url_and_same_id_across_slugs():
         "https://careers.fabrikam.example/careers/JobDetail/Data-Scientist/12345"
     )
     assert (no_locale.ats, no_locale.board, no_locale.posting_id) == (
-        "avature", "careers.fabrikam.example", "12345",
+        "avature",
+        "careers.fabrikam.example",
+        "12345",
     )
 
 

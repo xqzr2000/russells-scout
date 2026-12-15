@@ -331,8 +331,8 @@ _AVATURE_FIELD = re.compile(
     re.DOTALL | re.IGNORECASE,
 )
 _AVATURE_WORK_MODEL = re.compile(
-    r'<div[^>]*field__label[^>]*>\s*Work Model\s*</div>\s*'
-    r'<div[^>]*field__value[^>]*>(.*?)</div>',
+    r"<div[^>]*field__label[^>]*>\s*Work Model\s*</div>\s*"
+    r"<div[^>]*field__value[^>]*>(.*?)</div>",
     re.DOTALL | re.IGNORECASE,
 )
 _AVATURE_ITEMPROP = re.compile(
@@ -554,9 +554,7 @@ def _avature_detail_html(page: str, bp: BoardPosting, metro: Iterable[str]) -> B
         ),
         description=description or bp.description,
         published_at=(
-            _avature_iso_date(
-                f"{created.group(1)}-{created.group(2)}-{created.group(3)}"
-            )
+            _avature_iso_date(f"{created.group(1)}-{created.group(2)}-{created.group(3)}")
             if created
             else None
         )
@@ -577,9 +575,7 @@ def avature_job_path(url: str | None, posting_id: str) -> str | None:
     if not url:
         return None
     path = urlparse(url).path.rstrip("/")
-    m = re.fullmatch(
-        r"/(?:[a-z]{2}_[A-Z]{2}/)?careers/JobDetail/[^/?#]{1,300}/(\d+)", path
-    )
+    m = re.fullmatch(r"/(?:[a-z]{2}_[A-Z]{2}/)?careers/JobDetail/[^/?#]{1,300}/(\d+)", path)
     if not m or m.group(1) != posting_id or ".." in path:
         return None
     return path
@@ -646,11 +642,7 @@ def _fetch_avature(
                 res.postings = []
                 return res
             offset += len(items)
-            if (
-                not items
-                or "paginationNextLink" not in page
-                or pages >= AVATURE_MAX_PAGES_PER_TERM
-            ):
+            if not items or "paginationNextLink" not in page or pages >= AVATURE_MAX_PAGES_PER_TERM:
                 break
             sleep(1.0)
         sleep(1.0)
