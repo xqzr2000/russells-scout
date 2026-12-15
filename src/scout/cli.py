@@ -18,9 +18,9 @@
   scout relevance     Judge every posting with config/relevance.json now (sweeps and
                       enrichment do it anyway) and print the counts.
   scout enrich [--dry-run] [--board ATS:BOARD ...]
-                      Read the Ashby, Greenhouse, Lever and Workday boards of saved
-                      postings: details for those postings, plus matching jobs only on
-                      the boards.
+                      Read the Ashby, Greenhouse, Lever, Workday, Amazon and Avature
+                      boards of saved postings: details for those postings, plus
+                      matching jobs only on the boards.
 
 Add --show-browser to either command to run Chromium with a visible window
 (only works where there's a display, i.e. not in Codespaces).
@@ -147,7 +147,9 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("relevance", help="judge every posting with config/relevance.json now")
 
-    p_enrich = sub.add_parser("enrich", help="read Ashby, Greenhouse, Lever and Workday boards")
+    p_enrich = sub.add_parser(
+        "enrich", help="read Ashby, Greenhouse, Lever, Workday, Amazon and Avature boards"
+    )
     p_enrich.add_argument("--dry-run", action="store_true", help="report only; write nothing")
     p_enrich.add_argument(
         "--board",

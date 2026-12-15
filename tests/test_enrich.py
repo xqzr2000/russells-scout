@@ -343,6 +343,37 @@ def test_enrichment_passes_workday_host(conn, monkeypatch):
     assert kw["terms"] == CFG.terms and kw["metro"] == CFG.area.metro
 
 
+@needs_db
+def test_enrichment_passes_avature_ids_paths_and_saved_details(conn, monkeypatch):
+    """An Avature board is the link's host; its WorkBC ids and link paths are passed along."""
+    jobs = WORKBC + [
+        wjob(5, "Data Scientist", "Fabrikam",
+             "https://careers.fabrikam.example/en_US/careers/JobDetail/Data-Scientist/7001")
+    ]  # fmt: skip
+    sweep_save(conn, jobs)
+    calls = []
+
+    def fake_fetch_board(ats_name, board, **kw):
+        calls.append((ats_name, board, kw))
+        return ats.BoardResult(ats_name, board)
+
+    monkeypatch.setattr(ats, "fetch_board", fake_fetch_board)
+    run(conn)
+    avature = [c for c in calls if c[0] == "avature"]
+    assert len(avature) == 1
+    _, board, kw = avature[0]
+    assert board == "careers.fabrikam.example"
+    assert kw["keep_ids"] == {"7001"}
+    assert kw["keep_paths"] == {"7001": "/en_US/careers/JobDetail/Data-Scientist/7001"}
+    assert kw["have_details"] == set()
+    assert kw["terms"] == CFG.terms and kw["metro"] == CFG.area.metro
+    conn.execute("UPDATE postings SET description = 'saved' WHERE ats_posting_id = '7001'")
+    calls.clear()
+    run(conn)
+    _, _, kw = [c for c in calls if c[0] == "avature"][0]
+    assert kw["have_details"] == {"7001"}
+
+
 WORKDAY_JOBS = [
     wjob(5, "Data Scientist", "Contoso",
          "https://contoso.wd3.myworkdayjobs.com/Jobs/job/Vancouver-BC/Data-Scientist_R7"),

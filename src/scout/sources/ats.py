@@ -1,4 +1,4 @@
-"""Public job-board APIs: Ashby, Greenhouse, Lever, Workday, Amazon
+"""Public job-board APIs: Ashby, Greenhouse, Lever, Workday, Amazon, Avature
 (docs/phase1-plan.md §3 step 7).
 
 One GET per board returns every open posting on it; nothing needs a key.
@@ -50,6 +50,16 @@ Victoria. The site's "Work from Home" filter (`location[]=virtual-locations`) re
 Canadian postings for Scout's terms, so remote jobs are deliberately not searched: there is
 no bounded way to get them. Each result has the job's description already, so no job page
 is fetched. Items with no title or numeric id are skipped and counted.
+
+Avature career sites (EA, lululemon) are server-rendered HTML, not an API. A board is the
+site's host; the search page takes a keyword, `jobRecordsPerPage` and `jobOffset`. It is
+searched once per configured term, at most `AVATURE_MAX_PAGES_PER_TERM` pages, and each
+result links to a `/careers/JobDetail/<slug>/<id>` page fetched only for postings Scout
+would keep (or whose WorkBC link it is, and whose description is not saved yet). The detail
+page's schema.org JobPosting JSON-LD is read when present, otherwise the HTML fields
+(location, work model, description, created date). A single unusable search item is skipped
+and counted; a page with no usable items, or one that is neither results nor a SearchJobs
+page, is structural. HTTP 429 stops that board for the run.
 """
 
 from __future__ import annotations
@@ -1308,10 +1318,12 @@ def fetch_board(
 ) -> BoardResult:
     """Fetch and parse one board. Never raises for HTTP or data problems.
 
-    `host`, `terms`, `metro`, `keep_ids` and `keep_paths` are used by Workday only: the host
-    comes from a posting's link or the employer, and the rest from the search config and saved
-    postings (`keep_paths`: posting id -> `/job/…` path of a WorkBC posting's link;
-    `have_details`: posting ids whose details are already saved, so no detail page for them).
+    `host` is used by Workday only (it comes from a posting's link or the employer); `terms`,
+    `metro`, `keep_ids`, `keep_paths` and `have_details` are used by Workday and Avature and
+    come from the search config and saved postings (`keep_paths`: posting id -> the board
+    path of a WorkBC posting's link, `/job/…` for Workday or `/…/careers/JobDetail/…` for
+    Avature; `have_details`: posting ids whose details are already saved, so no detail page
+    for them).
     """
     if ats not in SUPPORTED:
         return BoardResult(ats, board, "structural", error=f"unsupported ATS {ats!r}")
