@@ -13,7 +13,11 @@
     "analytics",
     "business intelligence",
     "applied scientist",
-    "MLOps"
+    "MLOps",
+    "epidemiologist",
+    "decision support",
+    "informatics",
+    "health economist"
   ],
   "enrich_skip_boards": [
     "avature:careers.lululemon.com"

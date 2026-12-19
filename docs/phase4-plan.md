@@ -168,6 +168,13 @@ switch the digest over and drop the dead explore terms.
     search per term and description pages for WorkBC postings that link there. Then iCIMS
     (Vancouver Coastal Health and Providence Health Care share it) and Fraser Health, as
     later tasks.
+  - **Health titles on WorkBC (dry run 2026-12-18, 5 requests):** epidemiologist 1,
+    biostatistician 0, decision support 2, informatics 13, health economist 2; 10 in Metro
+    Vancouver or remote. All but biostatistician became explore terms (12 → 16 terms, about
+    18 requests a sweep, within §2's limit); 4.7's labels decide which stay. Nurse and
+    pharmacist titles (clinical informatics specialists) are "no". PHSA's WorkBC links use
+    Brainhunter site code `pl355` as well as `pl359`: both are in `config/health.json`, and
+    task 0005 finds PHSA's codes from `boards.csv`.
 - Before 4.5, carry-overs from Phase 3 (both done 2026-12-11, `scout-rules-3`):
   - update the rules wording for `repair_sources` (a rules version bump and reinstall): the
     agent repairs only the sources on `session.txt`'s `repair_sources:` line and never probes

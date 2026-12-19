@@ -27,6 +27,8 @@ def test_the_repo_config_loads_and_knows_the_health_authorities():
                  "BC Cancer", "Providence Health Care", "PHSA", "LifeLabs"):  # fmt: skip
         assert h.match(name, None), name
     assert h.match("Northwind Analytics", "https://jobs.lever.co/northwind/1") is None
+    assert h.match("Doctors of BC", None)
+    assert h.match(None, "https://www.brainhunter.com/x.do?sitecode=pl355&jobId=2&page=search")
     assert h.match(
         None,
         "https://www.brainhunter.com/frontoffice/seekerViewJobDetailAction.do?jobId=1&sitecode=pl359",

@@ -1,5 +1,5 @@
 {
-  "_comment": "Health employers (Phase 4.6, decided 2026-12-08): their relevant jobs get their own section at the top of the digest. employers: phrases matched as whole words in the employer's name, case and punctuation ignored (\"BC Children's\" matches \"BC Children’s & Women’s\"). domains: the job link's host is this domain or ends with .domain. link_contains: text anywhere in the job link (for job sites shared by many employers, like Brainhunter, where only the site code says whose job it is). Only postings the relevance rules call strong or possible are shown; a nurse posting stays out. Add an employer here when you see one.",
+  "_comment": "Health employers (Phase 4.6, decided 2026-12-08): their relevant jobs get their own section at the top of the digest. employers: phrases matched as whole words in the employer's name, case and punctuation ignored (\"BC Children's\" matches \"BC Children’s & Women’s\"). domains: the job link's host is this domain or ends with .domain. link_contains: text anywhere in the job link (for job sites shared by many employers, like Brainhunter, where only the site code says whose job it is; PHSA links seen with pl355 on 2026-12-18 and pl359 on 2026-12-08). Only postings the relevance rules call strong or possible are shown; a nurse posting stays out. Add an employer here when you see one.",
   "employers": [
     "health",
     "healthcare",
@@ -22,6 +22,7 @@
     "Health Quality BC",
     "College of Nurses and Midwives",
     "College of Physicians and Surgeons",
+    "Doctors of BC",
     "Michael Smith Health Research BC",
     "BC Centre for Excellence in HIV/AIDS",
     "Centre for Health Evaluation and Outcome Sciences",
@@ -39,6 +40,7 @@
     "healthqualitybc.ca"
   ],
   "link_contains": [
+    "sitecode=pl355",
     "sitecode=pl359"
   ]
 }

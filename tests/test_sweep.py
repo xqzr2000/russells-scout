@@ -126,10 +126,10 @@ def test_dry_run_can_try_a_term_before_it_is_added(monkeypatch, tmp_path):
         keywords.append(body["Keyword"])
         return PAGE
 
-    code, text = dry_run(terms=["epidemiologist"], post=post)
+    code, text = dry_run(terms=["biostatistician"], post=post)
     assert code == 0, text
-    assert keywords == ["epidemiologist"]
-    assert "Not in search.json (dry run only): epidemiologist" in text
+    assert keywords == ["biostatistician"]
+    assert "Not in search.json (dry run only): biostatistician" in text
 
 
 def test_slug_matches_saved_file_names():

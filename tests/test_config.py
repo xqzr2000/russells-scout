@@ -76,7 +76,8 @@ def test_missing_and_broken_files(tmp_path):
 
 def test_explore_terms():
     cfg = config.load(REPO / "config" / "search.json")
-    assert len(cfg.explore_terms) == 4 and "analytics" in cfg.explore_terms
+    assert len(cfg.explore_terms) == 8 and "analytics" in cfg.explore_terms
+    assert "informatics" in cfg.explore_terms  # 4.6 health titles, 2026-12-18
     assert cfg.all_terms == cfg.terms + cfg.explore_terms
     # Optional, and may be empty.
     assert parsed(lambda r: r.pop("explore_terms")).explore_terms == ()

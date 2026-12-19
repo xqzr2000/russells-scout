@@ -1,9 +1,9 @@
 {
-  "_comment": "Relevance rules (Phase 4, docs/phase4-plan.md §3). Phrases match whole words in the title, case and punctuation ignored; ML = machine learning, AI = artificial intelligence; a plural s is allowed. Order of the checks: no, strong_roles / strong_pairs (unless not_the_role), possible_roles, data_words. Machine learning engineer titles are possible, not strong: mostly a maybe in the labels (2026-12-07). Health-sector titles (decision support, epidemiologist, biostatistician, health economist, informatics) are possible until labels say otherwise (4.6, 2026-12-18). description.upgrade_at null: the keywords are reasons only. Score them against your labels with `scout label --report`.",
+  "_comment": "Relevance rules (Phase 4, docs/phase4-plan.md §3). Phrases match whole words in the title, case and punctuation ignored; ML = machine learning, AI = artificial intelligence; a plural s is allowed. Order of the checks: no, strong_roles / strong_pairs (unless not_the_role), possible_roles, data_words. Machine learning engineer titles are possible, not strong: mostly a maybe in the labels (2026-12-07). Health-sector titles (decision support, epidemiologist, biostatistician, health economist, informatics) are possible until labels say otherwise; nurse and pharmacist titles (clinical informatics specialists) are no (4.6, 2026-12-18). description.upgrade_at null: the keywords are reasons only. Score them against your labels with `scout label --report`.",
   "no": [
     "intern", "internship", "co op", "coop", "student", "teaching assistant", "chemist",
     "chemistry", "cell culture", "in vivo", "molecular", "geoscientist", "chiplet", "hardware",
-    "data center", "data entry", "instructor"
+    "data center", "data entry", "instructor", "nurse", "pharmacist"
   ],
   "strong_roles": [
     "data scientist", "data science", "data analyst", "data engineer", "data engineering",
