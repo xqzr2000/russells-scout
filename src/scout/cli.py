@@ -11,6 +11,8 @@
                       --dry-run writes nothing to the database; --replay (with
                       --dry-run) re-runs the rules on a saved sweep, offline. After
                       saving, the job boards are read too (--no-enrich to skip).
+                      With --dry-run, --term may name a term that isn't configured
+                      yet, to see what it would find.
   scout status        What's in the database: counts, recent runs, problems, newest jobs.
   scout label [--stats] [--limit N] [--group G] [--report]
                       Mark postings yes / maybe / no, one at a time (Phase 4 labels).
@@ -112,7 +114,10 @@ def main(argv: list[str] | None = None) -> int:
         "--dry-run", action="store_true", help="fetch and summarize; don't write to the database"
     )
     p_sweep.add_argument(
-        "--term", action="append", dest="terms", help="only this term (repeatable)"
+        "--term",
+        action="append",
+        dest="terms",
+        help="only this term (repeatable; with --dry-run, also one not in search.json)",
     )
     p_sweep.add_argument("--no-save", action="store_true", help="don't save raw responses")
     p_sweep.add_argument(

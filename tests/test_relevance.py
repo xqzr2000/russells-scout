@@ -114,3 +114,23 @@ def test_load_finds_the_file_next_to_search_json(tmp_path, monkeypatch):
     (tmp_path / "relevance.json").write_text("{nope")
     with pytest.raises(ConfigError, match="not valid JSON"):
         relevance.load()
+
+
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("Epidemiologist, Surveillance", "possible"),
+        ("Biostatistician II", "possible"),
+        ("Decision Support Consultant", "possible"),
+        ("Health Economist", "possible"),
+        ("Clinical Informatics Specialist", "possible"),
+        ("Leader, Health System Intelligence", "possible"),
+        # 2026-12-08 worry: "developer" alone isn't a not-the-role phrase, so BI stays strong.
+        ("Data Developer, Business Intelligence", "strong"),
+        ("Registered Nurse, Emergency", "no"),
+    ],
+)
+def test_health_sector_titles_with_the_repo_rules(title, expected):
+    # Phase 4.6: health employers' data titles; possible until labels say otherwise.
+    rules = relevance.load(REPO / "config" / "relevance.json")
+    assert relevance.judge(title, None, rules).relevance == expected

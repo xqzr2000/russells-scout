@@ -1,6 +1,6 @@
 # Phase 4 plan: discovery and coverage
 
-Status: **in progress** (planned 2026-11-29; 4.1–4.4 done 2026-12-07, 4.5 merged 2026-12-11; next 4.6 and 4.7). Architecture plan: [architecture-plan.md](architecture-plan.md)
+Status: **in progress** (planned 2026-11-29; 4.1–4.4 done 2026-12-07, 4.5 merged 2026-12-15; 4.6 started 2026-12-18; then 4.7). Architecture plan: [architecture-plan.md](architecture-plan.md)
 §9, §13, §17 (discussions 3 and 4: wider matching and scouting tools).
 
 **Goal:** Scout finds the relevant jobs its 10 title terms miss, and stops calling irrelevant
@@ -154,6 +154,20 @@ switch the digest over and drop the dead explore terms.
   11-01; to be re-counted from `boards.csv`). Re-counted 2026-12-02: Workable 6, Oracle 9, the
   health authorities 11, or a generic JSON-LD reader for the long tail of employer sites;
   see [phase5-plan.md](phase5-plan.md) §4.
+  **Chosen 2026-12-08: health employers first.** The goal is to *see* health jobs first, not
+  only to cover more of them. Two parts:
+  - **Claude (2026-12-18):** `config/health.json` (employer phrases, domains, link text such as
+    Brainhunter's `sitecode=pl359`) and `pipeline/health.py`. The digest opens with "New at
+    health employers": their strong *and* possible new jobs, tagged, and not listed again
+    below; the title line and "open right now" say how many are at health employers. The
+    relevance rules call health-sector data titles possible (decision support,
+    epidemiologist, biostatistician, health economist, informatics, health system
+    intelligence). `sweep --dry-run --term` may try a title that isn't configured yet, to
+    measure it on WorkBC before it becomes an explore term.
+  - **The agent, task 0005:** Brainhunter, PHSA's job site (sitecode `pl359`), as a board:
+    search per term and description pages for WorkBC postings that link there. Then iCIMS
+    (Vancouver Coastal Health and Providence Health Care share it) and Fraser Health, as
+    later tasks.
 - Before 4.5, carry-overs from Phase 3 (both done 2026-12-11, `scout-rules-3`):
   - update the rules wording for `repair_sources` (a rules version bump and reinstall): the
     agent repairs only the sources on `session.txt`'s `repair_sources:` line and never probes
