@@ -7,9 +7,10 @@ branch: agent/0005-brainhunter
 BC Children's and Women's, BC Emergency Health Services, BC Shared Health Services and its
 other agencies) is one of the largest employers in Metro Vancouver, and Russell wants health
 jobs first (the digest now opens with them). PHSA's public front is `jobs.phsa.ca`; the jobs
-themselves are on Brainhunter, a job site many employers share, each under its own site code.
-PHSA's is `pl359`. Job links look like
-`https://www.brainhunter.com/frontoffice/seekerViewJobDetailAction.do?jobId=<number>&sitecode=pl359`.
+themselves are on Brainhunter, a job site many employers share, each under one or more site
+codes. **PHSA's site codes aren't certain:** WorkBC links to PHSA jobs were seen with `pl359`
+(2026-12-08) and `pl355` (2026-12-18). Job links look like
+`https://www.brainhunter.com/frontoffice/seekerViewJobDetailAction.do?sitecode=pl355&jobId=<number>&page=search&external=`.
 Like the other boards:
 - the WorkBC postings that link there get a description, location and workplace;
 - other matching PHSA jobs in Metro Vancouver, or remote in Canada, are saved as board-only
@@ -22,34 +23,40 @@ This will probably take more than one session. Commit after each step and keep `
 current.
 
 **What we know:**
-- **robots.txt** (seen from chat 2026-12-08; check it again yourself first): it blocks
-  `/cgi-bin/`, `.js` and `.css` files, some site-code strings (e.g. `pl394`), `CandidateSummary`
-  and `Routed` paths, and the `/EN/` and `/FR/` directories (and their `_OLD` and `_Archive`
-  copies). `pl359` job pages were not blocked. Never request a disallowed path, and never send
+- **robots.txt** (seen from chat 2026-12-08 and 2026-12-18; check it again yourself first): it
+  blocks `/cgi-bin/`, `.js` and `.css` files, some site-code and id strings (e.g. `pl394`,
+  `pl595`), `CandidateSummary` and `Routed` paths, and directories such as `/EN/`, `/FR/`,
+  `/web/` and `/CareerSite/`. On 12-18 no rule named `pl355`, `pl359` or
+  `seekerViewJobDetailAction`. Never request a disallowed path, and never send
   anything that would sign in or apply. If robots.txt now disallows the search or job pages
   you need, stop: write "brainhunter: restricted by robots.txt" under "Needs your attention".
   That ends the task.
 - **Links:** add a rule to `links.py`. A link to `brainhunter.com` (with or without `www.`)
   whose path ends in `seekerViewJobDetailAction.do` and whose query has `jobId` and `sitecode`
-  gets `ats` `brainhunter`, board = the site code (lowercase, e.g. `pl359`), and posting id =
-  the `jobId` number. Keep `canonical_url` exactly as it is today for these links (it keeps
-  `jobId` and drops the rest), because duplicate detection uses it. The `ats` column is free
-  text (no migration). Each sweep rewrites a posting's `ats` from its link.
+  (in either order, often with others such as `page=search&external=`) gets `ats`
+  `brainhunter`, board = the site code (lowercase, e.g. `pl355`), and posting id = the `jobId`
+  number. Keep `canonical_url` exactly as it is today for these links (it keeps `jobId` and
+  drops the rest), because duplicate detection uses it. The `ats` column is free text (no
+  migration). Each sweep rewrites a posting's `ats` from its link.
+  - **First, from `boards.csv`:** list every site code with its employers and posting counts.
+    PHSA's site codes are those whose WorkBC employer is PHSA or one of its agencies (BC
+    Cancer, BCCDC, BC Children's and Women's, BCEHS, BCMHSUS, BC Transplant, BC Renal, BC
+    Shared Health Services). Other site codes become `brainhunter` boards too (job pages only,
+    see below).
   - Report in your handoff what the `jobs.phsa.ca` links in `boards.csv` look like and whether
-    each one leads to a `pl359` job id. If they carry the same job id in a fixed place, give
-    them the same rule (board `pl359`); if not, leave them `custom` and say why.
-  - List in your handoff the other site codes that appear in `boards.csv`, with their
-    employers. They become `brainhunter` boards too (job pages only, see below).
-- **Search:** find out from real responses how the `pl359` job list is searched (a keyword
-  parameter, paging, maybe a location filter, maybe a feed). It's unofficial: check responses
-  yourself. Search only `pl359`; other site codes get job pages for their WorkBC postings, no
-  search.
+    each one leads to a Brainhunter job id. If they carry the same job id in a fixed place,
+    give them the same rule; if not, leave them `custom` and say why.
+- **Search:** find out from real responses how a PHSA site code's job list is searched (a
+  keyword parameter, paging, maybe a location filter, maybe a feed). It's unofficial: check
+  responses yourself. Search only PHSA's site codes, at most two; if two codes show the same
+  list, search one. Other site codes get job pages for their WorkBC postings, no search.
 - **Job pages:** look for a schema.org `JobPosting` JSON-LD block first; if there isn't one,
   parse the description section of the HTML with the standard library (`html.parser`), no new
   packages. Report where the location, closing date and pay are on the page.
 - **Board-only jobs:** give them links in the same form as above
-  (`…seekerViewJobDetailAction.do?jobId=<id>&sitecode=pl359`), so the site code stays visible:
-  the digest's health section recognises PHSA jobs by it.
+  (`…seekerViewJobDetailAction.do?jobId=<id>&sitecode=<code>`), so the site code stays
+  visible: the digest's health section recognises PHSA jobs by it (`config/health.json`
+  `link_contains`, which isn't yours to edit: report a PHSA site code missing there).
 
 **Bound the requests, as for Workday and Avature** (read the module docstring in
 `src/scout/sources/ats.py`):
@@ -83,7 +90,7 @@ current.
 - `brainhunter` is in `SUPPORTED`, and `links.py` has the Brainhunter rule. There are tests for
   links with and without `www.`, with the query parameters in either order, a different site
   code, and a link missing `jobId` (stays `custom`), with the canonical URL unchanged.
-- The `pl359` board gives `BoardPosting`s with title, link, posting id, location, workplace when
+- Each PHSA site-code board gives `BoardPosting`s with title, link, posting id, location, workplace when
   the site says it, description (plain text, clipped like the others) and published date when
   available.
 - There are tests with synthetic fixtures (a made-up site code like `zz999`, ids and titles;

@@ -128,6 +128,10 @@ def test_load_finds_the_file_next_to_search_json(tmp_path, monkeypatch):
         # 2026-12-08 worry: "developer" alone isn't a not-the-role phrase, so BI stays strong.
         ("Data Developer, Business Intelligence", "strong"),
         ("Registered Nurse, Emergency", "no"),
+        # 2026-12-18 dry run: clinical informatics jobs for nurses and pharmacists.
+        ("Nurse, Clinical Informatics Specialist", "no"),
+        ("Clinical Informatics Specialist, Pharmacist", "no"),
+        ("Lead, Health Informatics", "possible"),
     ],
 )
 def test_health_sector_titles_with_the_repo_rules(title, expected):
