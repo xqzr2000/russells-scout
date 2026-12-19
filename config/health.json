@@ -1,0 +1,44 @@
+{
+  "_comment": "Health employers (Phase 4.6, decided 2026-12-08): their relevant jobs get their own section at the top of the digest. employers: phrases matched as whole words in the employer's name, case and punctuation ignored (\"BC Children's\" matches \"BC Children’s & Women’s\"). domains: the job link's host is this domain or ends with .domain. link_contains: text anywhere in the job link (for job sites shared by many employers, like Brainhunter, where only the site code says whose job it is). Only postings the relevance rules call strong or possible are shown; a nurse posting stays out. Add an employer here when you see one.",
+  "employers": [
+    "health",
+    "healthcare",
+    "hospital",
+    "PHSA",
+    "Provincial Health Services Authority",
+    "BC Cancer",
+    "BC Centre for Disease Control",
+    "BCCDC",
+    "BC Children's Hospital",
+    "BC Women's Hospital",
+    "BC Emergency Health Services",
+    "BC Mental Health and Substance Use Services",
+    "BC Transplant",
+    "BC Renal",
+    "BC Shared Health Services",
+    "Vancouver Coastal Health",
+    "Fraser Health",
+    "Providence Health Care",
+    "Health Quality BC",
+    "College of Nurses and Midwives",
+    "College of Physicians and Surgeons",
+    "Michael Smith Health Research BC",
+    "BC Centre for Excellence in HIV/AIDS",
+    "Centre for Health Evaluation and Outcome Sciences",
+    "LifeLabs"
+  ],
+  "domains": [
+    "phsa.ca",
+    "bccancer.bc.ca",
+    "bccdc.ca",
+    "vch.ca",
+    "fraserhealth.ca",
+    "providencehealthcare.org",
+    "careers-vch.icims.com",
+    "careers-phc.icims.com",
+    "healthqualitybc.ca"
+  ],
+  "link_contains": [
+    "sitecode=pl359"
+  ]
+}

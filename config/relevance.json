@@ -1,5 +1,5 @@
 {
-  "_comment": "Relevance rules (Phase 4, docs/phase4-plan.md §3). Phrases match whole words in the title, case and punctuation ignored; ML = machine learning, AI = artificial intelligence; a plural s is allowed. Order of the checks: no, strong_roles / strong_pairs (unless not_the_role), possible_roles, data_words. Machine learning engineer titles are possible, not strong: mostly a maybe in the labels (2026-12-07). description.upgrade_at null: the keywords are reasons only. Score them against your labels with `scout label --report`.",
+  "_comment": "Relevance rules (Phase 4, docs/phase4-plan.md §3). Phrases match whole words in the title, case and punctuation ignored; ML = machine learning, AI = artificial intelligence; a plural s is allowed. Order of the checks: no, strong_roles / strong_pairs (unless not_the_role), possible_roles, data_words. Machine learning engineer titles are possible, not strong: mostly a maybe in the labels (2026-12-07). Health-sector titles (decision support, epidemiologist, biostatistician, health economist, informatics) are possible until labels say otherwise (4.6, 2026-12-18). description.upgrade_at null: the keywords are reasons only. Score them against your labels with `scout label --report`.",
   "no": [
     "intern", "internship", "co op", "coop", "student", "teaching assistant", "chemist",
     "chemistry", "cell culture", "in vivo", "molecular", "geoscientist", "chiplet", "hardware",
@@ -20,7 +20,9 @@
   ],
   "possible_roles": [
     "artificial intelligence", "machine learning", "statistician", "research scientist",
-    "data architect", "nlp", "llm", "reporting", "quantitative"
+    "data architect", "nlp", "llm", "reporting", "quantitative", "decision support",
+    "epidemiologist", "biostatistician", "health economist", "informatics",
+    "health system intelligence"
   ],
   "data_words": ["data", "analyst", "analytics", "insights"],
   "description": {

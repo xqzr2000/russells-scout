@@ -107,9 +107,29 @@ def test_save_without_database_settings_fails_before_contacting_workbc(monkeypat
     assert "SCOUT_INGEST_PASSWORD is not set" in lines[0]
 
 
-def test_unknown_term_is_refused():
-    code, text = dry_run(terms=["astronaut"])
-    assert code == 1 and "not in search.json: astronaut" in text
+def test_unknown_term_is_refused_when_saving(monkeypatch):
+    lines: list[str] = []
+
+    def no_network(url, body):
+        raise AssertionError("must not search")
+
+    assert sweep.run(False, terms=["astronaut"], out=lines.append, post=no_network) == 1
+    assert "not in search.json: astronaut (try it with --dry-run)" in lines[0]
+
+
+def test_dry_run_can_try_a_term_before_it_is_added(monkeypatch, tmp_path):
+    # Phase 4.6: measure a health title on WorkBC before it costs every sweep a request.
+    monkeypatch.setenv("SCOUT_RAW_DIR", str(tmp_path))
+    keywords = []
+
+    def post(url, body):
+        keywords.append(body["Keyword"])
+        return PAGE
+
+    code, text = dry_run(terms=["epidemiologist"], post=post)
+    assert code == 0, text
+    assert keywords == ["epidemiologist"]
+    assert "Not in search.json (dry run only): epidemiologist" in text
 
 
 def test_slug_matches_saved_file_names():

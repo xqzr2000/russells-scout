@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from scout import db, digest
-from scout.digest import CLOSED, NEW, POSSIBLE, SUSPICIOUS, Digest, Job, Section
+from scout.digest import CLOSED, HEALTH_JOBS, NEW, POSSIBLE, SUSPICIOUS, Digest, Job, Section
 
 # --------------------------------------------------------------------------- rendering
 
@@ -51,6 +51,19 @@ def test_text_lists_jobs_links_and_more():
     assert "    https://jobs.ashbyhq.com/remarcable-inc/x" in t
     assert "… and 28 more" in t
     assert "NEW POSSIBLE MATCHES (0)" in t and "  none" in t
+
+
+def test_health_jobs_are_counted_in_the_title_and_tagged():
+    d = sample_digest()
+    d.sections.insert(0, Section(HEALTH_JOBS, "health", [
+        Job("Epidemiologist", "Fraser Health", "Surrey", None, tag="possible match")], 1))  # fmt: skip
+    d.health_open = 4
+    assert d.title == "Scout: 31 new jobs (1 at health employers), 0 suspicious (Sun Nov 1)"
+    text = d.text()
+    assert "Relevant jobs open right now: 150 (4 at health employers)." in text
+    assert text.index("NEW AT HEALTH EMPLOYERS (1)") < text.index("NEW RELEVANT JOBS (30)")
+    assert "  Epidemiologist — Fraser Health — Surrey  (possible match)" in text
+    assert '<span style="color:#666">(possible match)</span>' in d.html()
 
 
 def test_html_escapes_and_links():
@@ -295,13 +308,13 @@ def clean_db():
 
 
 def add_posting(c, title, hours_ago, area="metro", relevance="strong", status="active",
-                trust=2, reasons=(), jid=None, jump=None):  # fmt: skip
+                trust=2, reasons=(), jid=None, jump=None, employer="Acme"):  # fmt: skip
     return c.execute(
         "INSERT INTO postings (found_via, workbc_job_id, title, employer_name, city, area,"
         " relevance, status, trust_score, trust_reasons, jump_url, first_seen_at)"
-        " VALUES ('workbc', %s, %s, 'Acme', 'Vancouver', %s, %s, %s, %s, %s, %s,"
+        " VALUES ('workbc', %s, %s, %s, 'Vancouver', %s, %s, %s, %s, %s, %s,"
         " now() - make_interval(hours => %s)) RETURNING id",
-        (jid, title, area, relevance, status, trust, list(reasons), jump, hours_ago),
+        (jid, title, employer, area, relevance, status, trust, list(reasons), jump, hours_ago),
     ).fetchone()[0]
 
 
@@ -327,11 +340,11 @@ def test_first_digest_covers_the_last_24_hours(data, tmp_path):
     with db.connect("reader") as c:
         d = digest.gather(c, logs_dir=tmp_path)
     assert d.first
-    assert [j.title for j in d.sections[0].jobs] == ["AI Engineer", "Data Scientist"]
-    assert d.sections[0].jobs[0].link == "https://jobs.lever.co/acme/1"
-    assert d.sections[0].jobs[1].link.endswith("#/job-details/48123456")
+    assert [j.title for j in d.section(NEW).jobs] == ["AI Engineer", "Data Scientist"]
+    assert d.section(NEW).jobs[0].link == "https://jobs.lever.co/acme/1"
+    assert d.section(NEW).jobs[1].link.endswith("#/job-details/48123456")
     assert d.count(POSSIBLE) == 1 and d.count(CLOSED) == 1 and d.count(SUSPICIOUS) == 1
-    assert d.sections[3].jobs[0].note == "-5: fee_requested"
+    assert d.section(SUSPICIOUS).jobs[0].note == "-5: fee_requested"
     assert d.relevant_open == 3  # includes the 30-hour-old one
     assert d.health[0].startswith("sweeps: 1 of 1 ok in the last 24 hours; last good sweep")
     # No backup recorded in tmp_path: that's the only problem.
@@ -353,10 +366,10 @@ def test_a_job_seen_on_its_board_first_isnt_new_again_from_workbc(data, tmp_path
         c.execute("UPDATE postings SET dup_group_id = %s WHERE id IN (%s, %s)", (a, a, b))
     with db.connect("reader") as c:
         d = digest.gather(c, logs_dir=tmp_path)
-    titles = [j.title for j in d.sections[0].jobs]
+    titles = [j.title for j in d.section(NEW).jobs]
     assert "Data Analyst 1" not in titles
     assert titles.count("Applied Scientist") == 1
-    assert d.sections[0].jobs[titles.index("Applied Scientist")].link == "https://board.example/7"
+    assert d.section(NEW).jobs[titles.index("Applied Scientist")].link == "https://board.example/7"
     assert d.relevant_open == 3 + 2  # the fixture's 3, plus one per new group
 
 
@@ -418,3 +431,41 @@ def test_no_good_sweep_is_a_problem(clean_db, tmp_path):
     assert d.health[0].startswith("sweeps: 0 of 1 ok in the last 24 hours")
     assert any(p.startswith("No successful sweep in the last 24 hours") for p in d.problems)
     assert d.title.startswith("Scout: no new jobs, 0 suspicious, 2 problems")
+
+
+@needs_db
+def test_health_employers_come_first_and_only_once(data, tmp_path):
+    with db.connect("ingest", autocommit=True) as c:
+        add_posting(
+            c, "Decision Support Analyst", 1, relevance="possible", employer="Fraser Health"
+        )
+        add_posting(c, "Data Scientist", 2, employer="Northwind", jump="https://jobs.phsa.ca/9")
+        add_posting(c, "Registered Nurse", 2, relevance="no", employer="Fraser Health")
+        add_posting(c, "BI Analyst", 40, employer="Vancouver Coastal Health")  # open, not new
+    with db.connect("reader") as c:
+        d = digest.gather(c, logs_dir=tmp_path)
+    assert d.sections[0].title == HEALTH_JOBS
+    assert [(j.title, j.tag) for j in d.section(HEALTH_JOBS).jobs] == [
+        ("Decision Support Analyst", "possible match"),
+        ("Data Scientist", "strong match"),
+    ]
+    assert [j.title for j in d.section(NEW).jobs] == ["AI Engineer", "Data Scientist"]
+    assert d.section(NEW).jobs[1].employer == "Acme"
+    assert d.count(POSSIBLE) == 1 and d.health_strong == 1
+    assert d.relevant_open == 3 + 2 and d.health_open == 2
+    assert d.title.startswith("Scout: 4 new jobs (2 at health employers), 1 suspicious")
+
+    lines: list[str] = []
+    assert digest.run(out=lines.append, logs_dir=tmp_path, digests_dir=tmp_path) == 0, lines
+    with db.connect("reader") as c:
+        row = c.execute("SELECT new_relevant, new_possible FROM digests").fetchone()
+    assert row == (3, 2)  # health jobs count by their relevance
+
+
+@needs_db
+def test_a_broken_health_config_is_a_problem_not_a_crash(data, tmp_path, monkeypatch):
+    monkeypatch.setenv("SCOUT_HEALTH_CONFIG", str(tmp_path / "nope.json"))
+    with db.connect("reader") as c:
+        d = digest.gather(c, logs_dir=tmp_path)
+    assert d.count(HEALTH_JOBS) == 0 and d.count(NEW) == 2
+    assert any(p.startswith("Health employers not shown first:") for p in d.problems)

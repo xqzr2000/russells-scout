@@ -260,9 +260,13 @@ def run(
     chosen = list(cfg.all_terms)
     if terms:
         unknown = [t for t in terms if t not in cfg.all_terms]
-        if unknown:
-            out(f"ERROR: not in {cfg.path.name}: {', '.join(unknown)}")
+        # A dry run may try a term before it's added (Phase 4.6: health titles); a saving run
+        # only searches configured terms, so every stored posting's term is in the config.
+        if unknown and not dry_run:
+            out(f"ERROR: not in {cfg.path.name}: {', '.join(unknown)} (try it with --dry-run)")
             return 1
+        if unknown:
+            out(f"Not in {cfg.path.name} (dry run only): {', '.join(unknown)}")
         chosen = terms
 
     conn = None

@@ -4,9 +4,11 @@
   scout digest --dry-run    print it; write nothing, record nothing
 
 The digest covers everything since the last digest written (the first one: the last 24
-hours): new relevant jobs, new possible matches, jobs that closed, suspicious postings, and
-a health section (sweeps, sources, backup, sync to WSL2, disk). Problems are listed at the
-top and counted in the title line.
+hours): new jobs at health employers (Phase 4.6: strong and possible ones, listed first and
+not again below), new relevant jobs, new possible matches, jobs that closed, suspicious
+postings, and a health section about Scout itself (sweeps, sources, backup, sync to WSL2,
+disk). Problems are listed at the top and counted in the title line. Health employers are
+config/health.json (pipeline/health.py).
 
 Files, in $SCOUT_DIGESTS_DIR (default /data/digests; /srv/scout/logs/digests on the box):
   <YYYY-MM-DD-HHMM>.txt and .html   one pair per digest, Vancouver time
@@ -43,6 +45,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from scout import db
+from scout.config import ConfigError
+from scout.pipeline import health as health_employers
 from scout.status import _money
 
 LIST_LIMIT = 25
@@ -73,13 +77,15 @@ class Job:
     where: str
     link: str | None
     pay: str = ""
-    note: str = ""
+    note: str = ""  # a warning, e.g. the trust flags of a suspicious posting
+    tag: str = ""  # plain information, e.g. "possible match" in the health employers section
 
     def line(self) -> str:
         parts = [self.title, self.employer or "?", self.where]
         if self.pay:
             parts.append(self.pay)
         text = " — ".join(p for p in parts if p)
+        text += f"  ({self.tag})" if self.tag else ""
         return text + (f"  [{self.note}]" if self.note else "")
 
 
@@ -103,14 +109,22 @@ class Digest:
     sections: list[Section]
     health: list[str]
     problems: list[str] = field(default_factory=list)
+    health_open: int = 0  # of relevant_open, at health employers
+    health_strong: int = 0  # of the HEALTH_JOBS section, strong matches (the rest: possible)
 
     def count(self, title: str) -> int:
         return next((s.total for s in self.sections if s.title == title), 0)
 
+    def section(self, title: str) -> Section | None:
+        return next((s for s in self.sections if s.title == title), None)
+
     @property
     def title(self) -> str:
-        new, sus = self.count(NEW), self.count(SUSPICIOUS)
+        health, sus = self.count(HEALTH_JOBS), self.count(SUSPICIOUS)
+        new = self.count(NEW) + health
         jobs = "no new jobs" if new == 0 else f"{new} new job{'s' if new != 1 else ''}"
+        if health:
+            jobs += f" ({health} at health employers)"
         parts = [jobs, f"{sus} suspicious"]
         if self.problems:
             parts.append(f"{len(self.problems)} problem{'s' if len(self.problems) != 1 else ''}")
@@ -120,7 +134,7 @@ class Digest:
         lines: list[str] = [self.title, ""]
         since = "the last 24 hours (first digest)" if self.first else f"since {self.since}"
         lines.append(f"Scout digest for {self.day}: {since}.")
-        lines.append(f"Relevant jobs open right now: {self.relevant_open}.")
+        lines.append(f"Relevant jobs open right now: {self.relevant_open}{self._health_open()}.")
         if self.problems:
             lines += ["", "NEEDS YOUR ATTENTION"]
             lines += [f"  ! {p}" for p in self.problems]
@@ -138,6 +152,9 @@ class Digest:
         lines += ["", f"Written by Scout on the box ({self.stamp})."]
         return "\n".join(lines) + "\n"
 
+    def _health_open(self) -> str:
+        return f" ({self.health_open} at health employers)" if self.health_open else ""
+
     def html(self) -> str:
         e = html.escape
         since = "the last 24 hours (first digest)" if self.first else f"since {e(self.since)}"
@@ -150,7 +167,8 @@ class Digest:
             f"<h2>{e(self.title)}</h2>",
             (
                 f"<p>Scout digest for <b>{e(self.day)}</b>: {since}.<br>"
-                f"Relevant jobs open right now: <b>{self.relevant_open}</b>.</p>"
+                f"Relevant jobs open right now: <b>{self.relevant_open}</b>"
+                f"{e(self._health_open())}.</p>"
             ),
         ]
         if self.problems:
@@ -171,8 +189,9 @@ class Digest:
                 if j.link:
                     title = f'<a href="{e(j.link, quote=True)}">{title}</a>'
                 rest = " — ".join(e(x) for x in (j.employer or "?", j.where, j.pay) if x)
+                tag = f' <span style="color:#666">({e(j.tag)})</span>' if j.tag else ""
                 note = f' <span style="color:#b00020">[{e(j.note)}]</span>' if j.note else ""
-                out.append(f"<li>{title} — {rest}{note}</li>")
+                out.append(f"<li>{title} — {rest}{tag}{note}</li>")
             if s.total > len(s.jobs):
                 out.append(
                     f"<li>… and {s.total - len(s.jobs)} more (<code>scout status</code>)</li>"
@@ -185,6 +204,7 @@ class Digest:
         return "\n".join(out)
 
 
+HEALTH_JOBS = "New at health employers"
 NEW = "New relevant jobs"
 POSSIBLE = "New possible matches"
 CLOSED = "Closed"
@@ -197,7 +217,7 @@ _JOB_COLUMNS = (
     "p.title, COALESCE(e.name, p.employer_name), COALESCE(p.city, ''),"
     " COALESCE(NULLIF(p.ats_workplace, 'unknown'), p.workplace),"
     " p.pay_min, p.pay_max, p.pay_currency, p.pay_period, p.jump_url, p.workbc_job_id,"
-    " p.trust_score, p.trust_reasons"
+    " p.trust_score, p.trust_reasons, p.relevance"
 )
 _FROM = " FROM postings p LEFT JOIN employers e ON e.id = p.employer_id"
 _IN_AREA = " p.area IN ('metro', 'remote')"
@@ -489,18 +509,48 @@ def gather(
         jobs = [_job(r, note(r) if note else "") for r in found]
         return Section(title, hint, jobs, total)
 
+    problems: list[str] = []
+    try:
+        hp = health_employers.load()
+    except ConfigError as e:
+        hp = None
+        problems.append(f"Health employers not shown first: {e}")
+
+    def is_health(row) -> bool:  # row: _JOB_COLUMNS
+        return hp is not None and hp.match(row[1], row[8]) is not None
+
     active_in_area = f"p.status = 'active' AND {_IN_AREA}"
     trusted = " AND COALESCE(p.trust_score, 0) >= 0"  # suspicious ones get their own section
+    # New strong and possible jobs, split three ways in Python: health employers first (both
+    # kinds, tagged), then the rest by relevance. A day's new jobs are a few dozen rows.
+    new_rows = rows(
+        f"SELECT {_JOB_COLUMNS}{_FROM} WHERE {active_in_area}"
+        f" AND ({_STRONG} OR {_POSSIBLE}){trusted}{window}{_FIRST_OF_GROUP}"
+        " ORDER BY p.first_seen_at DESC, p.title",
+        frm, to,
+    )  # fmt: skip
+    at_health = [r for r in new_rows if is_health(r)]
+    others = [r for r in new_rows if not is_health(r)]
+
+    def listed(title, hint, found, tag=None):
+        jobs = [_job(r) for r in found[:limit]]
+        if tag:
+            for j, r in zip(jobs, found):
+                j.tag = tag(r)
+        return Section(title, hint, jobs, len(found))
+
     sections = [
-        section(
-            NEW, "Metro Vancouver or remote, a strong match by the relevance rules",
-            f"{active_in_area} AND {_STRONG}{trusted}{window}{_FIRST_OF_GROUP}",
-            (frm, to),
+        listed(
+            HEALTH_JOBS, "health-sector employers (config/health.json), strong and possible",
+            at_health, tag=lambda r: f"{r[12] or 'possible'} match",
         ),
-        section(
+        listed(
+            NEW, "Metro Vancouver or remote, a strong match by the relevance rules",
+            [r for r in others if r[12] == "strong"],
+        ),
+        listed(
             POSSIBLE, "possible match by the relevance rules: worth a glance",
-            f"{active_in_area} AND {_POSSIBLE}{trusted}{window}{_FIRST_OF_GROUP}",
-            (frm, to),
+            [r for r in others if r[12] != "strong"],
         ),
         section(
             CLOSED, "gone from WorkBC or the job board (missed 3 sweeps over 24 hours)",
@@ -514,13 +564,16 @@ def gather(
             note=lambda r: f"{r[10]:+d}: " + ", ".join(r[11] or []),
         ),
     ]  # fmt: skip
-    relevant_open = one(
-        f"SELECT count(DISTINCT COALESCE(p.dup_group_id, p.id)){_FROM}"
-        f" WHERE {active_in_area} AND {_STRONG}{trusted}"
-    )[0]
+    open_rows = rows(
+        f"SELECT COALESCE(p.dup_group_id, p.id), COALESCE(e.name, p.employer_name), p.jump_url"
+        f"{_FROM} WHERE {active_in_area} AND {_STRONG}{trusted}"
+    )
+    relevant_open = len({g for g, _e, _l in open_rows})
+    health_open = len(
+        {g for g, emp, link in open_rows if hp is not None and hp.match(emp, link) is not None}
+    )
 
     health: list[str] = []
-    problems: list[str] = []
     total, ok = one(
         "SELECT count(*), count(*) FILTER (WHERE ok) FROM scout_runs"
         " WHERE kind = 'sweep' AND started_at > %s AND started_at <= %s",
@@ -571,6 +624,7 @@ def gather(
     return Digest(
         covers_from=frm, covers_to=to, day=day, stamp=stamp, since=since, first=first,
         relevant_open=relevant_open, sections=sections, health=health, problems=problems,
+        health_open=health_open, health_strong=sum(1 for r in at_health if r[12] == "strong"),
     )  # fmt: skip
 
 
@@ -665,7 +719,9 @@ def run(
                 "INSERT INTO digests (covers_from, covers_to, title, file, new_relevant,"
                 " new_possible, closed, suspicious, problems)"
                 " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                (d.covers_from, d.covers_to, d.title, path.name, d.count(NEW), d.count(POSSIBLE),
+                (d.covers_from, d.covers_to, d.title, path.name,
+                 d.count(NEW) + d.health_strong,
+                 d.count(POSSIBLE) + d.count(HEALTH_JOBS) - d.health_strong,
                  d.count(CLOSED), d.count(SUSPICIOUS), len(d.problems)),
             )  # fmt: skip
     except db.DbError as e:
