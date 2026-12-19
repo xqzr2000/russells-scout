@@ -5,7 +5,7 @@ posting's jump link, and makes a canonical form of the link for duplicate checks
 `normalize_employer(name)` makes the key used to merge employer name variants.
 
 ATS values: ashby, greenhouse, lever, workday, smartrecruiters, workable, oracle, rippling,
-comeet, kula, gohire, amazon, avature, custom (anything else), jobbank (no link).
+comeet, kula, gohire, amazon, avature, brainhunter, custom (anything else), jobbank (no link).
 """
 
 from __future__ import annotations
@@ -116,6 +116,14 @@ def classify_link(url: str | None) -> LinkInfo:
     # GoHire: jobs.gohire.io/{board}/{slug}
     if host == "jobs.gohire.io":
         return info("gohire", seg[0] if seg else None, seg[-1] if len(seg) > 1 else None)
+
+    # Brainhunter: .../seekerViewJobDetailAction.do with jobId and sitecode (any order).
+    # A board is the site code (e.g. pl355 or pl359 for PHSA); the job id is the posting id.
+    if host in ("brainhunter.com", "www.brainhunter.com") and p.path.endswith(
+        "/seekerViewJobDetailAction.do"
+    ):
+        if query.get("jobid", "").isdigit() and query.get("sitecode"):
+            return info("brainhunter", query["sitecode"].lower(), query["jobid"])
 
     # Amazon: www.amazon.jobs/[{locale}/]jobs/{numeric id}[/{slug}]
     if host == "amazon.jobs":
