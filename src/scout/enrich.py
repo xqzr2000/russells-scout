@@ -462,7 +462,7 @@ def enrich(
         keep_ids: set[str] = set()
         keep_paths: dict[str, str] = {}
         have_details: set[str] = set()
-        if ats in ("workday", "avature"):
+        if ats in ("workday", "avature", "brainhunter"):
             # A detail page per posting is most of a board's requests, and what Workday
             # throttles (11-26: searches ok, detail pages 429). Postings that already have a
             # saved description don't need theirs again (the update keeps what's saved).
@@ -489,6 +489,8 @@ def enrich(
                     ats_api.workday_job_path(link, posting_id)
                     if ats == "workday"
                     else ats_api.avature_job_path(link, posting_id)
+                    if ats == "avature"
+                    else None
                 )
                 if path:
                     keep_paths[posting_id] = path
