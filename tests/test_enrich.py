@@ -375,6 +375,38 @@ def test_enrichment_passes_avature_ids_paths_and_saved_details(conn, monkeypatch
 
 
 @needs_db
+def test_enrichment_passes_brainhunter_ids_and_saved_details(conn, monkeypatch):
+    """A Brainhunter board is the link's site code; its WorkBC ids and saved details pass along."""
+    jobs = WORKBC + [
+        wjob(5, "Data Scientist", "Fabrikam",
+             "https://www.brainhunter.com/frontoffice/seekerViewJobDetailAction.do"
+             "?sitecode=zz999&jobId=9001&page=search&external=")
+    ]  # fmt: skip
+    sweep_save(conn, jobs)
+    calls = []
+
+    def fake_fetch_board(ats_name, board, **kw):
+        calls.append((ats_name, board, kw))
+        return ats.BoardResult(ats_name, board)
+
+    monkeypatch.setattr(ats, "fetch_board", fake_fetch_board)
+    run(conn)
+    bh = [c for c in calls if c[0] == "brainhunter"]
+    assert len(bh) == 1
+    _, board, kw = bh[0]
+    assert board == "zz999"
+    assert kw["keep_ids"] == {"9001"}
+    assert kw["keep_paths"] == {}
+    assert kw["have_details"] == set()
+    assert kw["terms"] == CFG.terms and kw["metro"] == CFG.area.metro
+    conn.execute("UPDATE postings SET description = 'saved' WHERE ats_posting_id = '9001'")
+    calls.clear()
+    run(conn)
+    _, _, kw = [c for c in calls if c[0] == "brainhunter"][0]
+    assert kw["have_details"] == {"9001"}
+
+
+@needs_db
 def test_enrichment_leaves_skipped_boards_alone(conn, monkeypatch):
     """A board in search.json's enrich_skip_boards isn't tried and records no failure."""
     jobs = WORKBC + [

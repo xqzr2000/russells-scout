@@ -72,7 +72,8 @@ no schema.org JSON-LD. A board is a site code, and only PHSA's site codes are se
 filter); it is searched once per configured term, at most `BRAINHUNTER_MAX_PAGES_PER_TERM`
 pages, following a `gotoPage(n)`/`currentPage=n` pager when the page renders one. Result rows
 carry the posting date, title link, location ("Canada-British Columbia-<City>"), agency and job
-type. Job pages are fetched only for postings Scout would keep (or whose WorkBC link it is,
+type on external site codes; internal codes (pl359) have fewer/other columns (closing date, job
+id, title, department, work site, city, job type, posting date), and both layouts are read. Job pages are fetched only for postings Scout would keep (or whose WorkBC link it is,
 and whose description is not saved yet), and for WorkBC postings on other site codes (job
 pages only, no search), with a WorkBC posting the capped search missed fetched straight from
 its link. A job page's title, description and fields (Work Site, Salary/Rate, Expiry Date) are
@@ -768,7 +769,10 @@ def _brainhunter_city(location: str | None, metro: Iterable[str]) -> str | None:
 
 
 def _brainhunter_country(location: str | None) -> str | None:
-    return "Canada" if "canada" in (location or "").casefold() else None
+    text = (location or "").casefold()
+    if "canada" in text or re.search(r"(?<![a-z])(?:bc|b\.c\.)(?![a-z])|british columbia", text):
+        return "Canada"
+    return None
 
 
 def _brainhunter_workplace(value: str | None) -> str:
@@ -814,11 +818,27 @@ def _brainhunter_pay(
 
 
 def parse_brainhunter_item(row: str, board: str) -> BoardPosting:
-    """One search result row. Raises ValueError when it has no title link or posting id."""
-    cells = [_brainhunter_text(c) for c in _BRAINHUNTER_CELL.findall(row)]
+    """One search result row. Raises ValueError when it has no title link or posting id.
+
+    External site codes (e.g. pl355) have 5 cells: posting date, title link, location
+    ("Canada-British Columbia-<City>"), agency, job type. Internal ones (pl359) have 8:
+    closing date, job id, title link, department, work site, job location, job type,
+    posting date.
+    """
+    raw_cells = _BRAINHUNTER_CELL.findall(row)
+    cells = [_brainhunter_text(c) for c in raw_cells]
     if len(cells) < 3:
         raise ValueError("fewer than 3 cells")
-    link = _BRAINHUNTER_LINK.search(_BRAINHUNTER_CELL.findall(row)[1])
+    link = None
+    for raw in raw_cells:
+        for m in _BRAINHUNTER_LINK.finditer(raw):
+            if urlparse(html.unescape(m.group(1))).path.endswith(
+                "seekerViewJobDetailAction.do"
+            ):
+                link = m
+                break
+        if link:
+            break
     if not link:
         raise ValueError("no title link")
     href = html.unescape(link.group(1))
@@ -826,15 +846,20 @@ def parse_brainhunter_item(row: str, board: str) -> BoardPosting:
     if not title:
         raise ValueError("no title")
     parsed = urlparse(href)
-    if not parsed.path.endswith("/seekerViewJobDetailAction.do"):
-        raise ValueError("not a job link")
     query = {k.lower(): v[0] for k, v in parse_qs(parsed.query).items() if v}
     posting_id = query.get("jobid", "")
     if not posting_id.isdigit():
         raise ValueError("no posting id")
-    location = cells[2]
+    if len(cells) >= 8:
+        location = cells[5] or cells[4] or None
+        published_cell = cells[7]
+        country = "Canada" if location else None
+    else:
+        location = cells[2]
+        published_cell = cells[0]
+        country = _brainhunter_country(location)
     url = BRAINHUNTER_JOB.format(posting_id=posting_id, board=board)
-    published_at = _avature_iso_date(cells[0]) if cells[0] else None
+    published_at = _avature_iso_date(published_cell) if published_cell else None
     return BoardPosting(
         ats="brainhunter",
         board=board,
@@ -843,7 +868,7 @@ def parse_brainhunter_item(row: str, board: str) -> BoardPosting:
         url=url,
         location=location,
         city=_brainhunter_city(location, ()),
-        country=_brainhunter_country(location),
+        country=country,
         workplace=_brainhunter_workplace(location),
         published_at=published_at,
     )

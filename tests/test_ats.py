@@ -1059,6 +1059,7 @@ def test_avature_job_path_from_a_workbc_link(url, path):
 BH_SEARCH = (FIX / "brainhunter_search.html").read_text()
 BH_DETAIL = (FIX / "brainhunter_detail.html").read_text()
 BH_EMPTY = (FIX / "brainhunter_search_empty.html").read_text()
+BH_INTERNAL = (FIX / "brainhunter_search_internal.html").read_text()
 BH_SITE = "zz999"
 
 
@@ -1171,6 +1172,25 @@ def test_brainhunter_uses_every_configured_term(monkeypatch):
 def test_brainhunter_empty_results_page_is_empty(monkeypatch):
     res, _ = bh_fetch("nothing", {bh_search_url("nothing"): [BH_EMPTY]}, monkeypatch)
     assert res.outcome == "empty" and not res.postings and res.error is None
+
+
+def test_brainhunter_internal_search_layout(monkeypatch):
+    """The internal site layout (8 columns) parses title, city, country and posting date."""
+    res, get = bh_fetch(
+        "data engineer",
+        {bh_search_url("data engineer"): [BH_INTERNAL]},
+        monkeypatch,
+        have_details={"9101", "9102"},
+    )
+    assert res.outcome == "ok"
+    by_id = {p.posting_id: p for p in res.postings}
+    assert set(by_id) == {"9101", "9102"}
+    eng = by_id["9101"]
+    assert (eng.title, eng.location, eng.city, eng.country, eng.published_at) == (
+        "Data Engineer", "Vancouver", "Vancouver", "Canada", "2026-12-18",
+    )  # fmt: skip
+    assert eng.workplace == "unknown"
+    assert not any("seekerViewJobDetailAction" in u for u in get.urls)
 
 
 def test_brainhunter_detail_html_page():
