@@ -244,7 +244,15 @@ def _employer_for_board(conn, ats: str, board: str) -> tuple[int | None, str | N
     return (row[0], row[1]) if row else (None, None)
 
 
+def _pay_was_read(bp: BoardPosting) -> bool:
+    """False for a posting known only from a board's list, because its job page wasn't fetched
+    (description already saved) or didn't load. Pay can be on the job page only (Brainhunter),
+    so then the saved pay stays; otherwise the board's answer counts, also when it has none."""
+    return bp.description is not None or bp.pay_min is not None or bp.pay_max is not None
+
+
 def _match_workbc(conn, bp: BoardPosting, bs: BoardStats, dry_run: bool) -> bool:
+    read = _pay_was_read(bp)
     if dry_run:
         found = conn.execute(
             "SELECT count(*) FROM postings WHERE found_via = 'workbc' AND ats = %s"
@@ -254,8 +262,11 @@ def _match_workbc(conn, bp: BoardPosting, bs: BoardStats, dry_run: bool) -> bool
     else:
         found = conn.execute(
             """
-            UPDATE postings SET description = coalesce(%s, description), pay_min = %s,
-                pay_max = %s, pay_currency = %s, pay_period = %s,
+            UPDATE postings SET description = coalesce(%s, description),
+                pay_min = CASE WHEN %s THEN %s ELSE pay_min END,
+                pay_max = CASE WHEN %s THEN %s ELSE pay_max END,
+                pay_currency = CASE WHEN %s THEN %s ELSE pay_currency END,
+                pay_period = CASE WHEN %s THEN %s ELSE pay_period END,
                 ats_workplace = coalesce(nullif(%s, 'unknown'), ats_workplace, 'unknown'),
                 location_text = coalesce(%s, location_text), enriched_at = now()
             WHERE found_via = 'workbc' AND ats = %s
@@ -263,8 +274,8 @@ def _match_workbc(conn, bp: BoardPosting, bs: BoardStats, dry_run: bool) -> bool
               AND ats_posting_id = %s
             """,
             (
-                bp.description, bp.pay_min, bp.pay_max, bp.pay_currency, bp.pay_period,
-                bp.workplace, bp.location, bp.ats, bp.board, bp.posting_id,
+                bp.description, read, bp.pay_min, read, bp.pay_max, read, bp.pay_currency,
+                read, bp.pay_period, bp.workplace, bp.location, bp.ats, bp.board, bp.posting_id,
             ),
         ).rowcount  # fmt: skip
     if not found:
@@ -325,6 +336,9 @@ def _save_board_posting(conn, bp, bs, cfg, *, run_id, source_id, employer, dry_r
         bs.new += 1
         return bp.posting_id
     pid, status, old_hash = old[0], old[1], old[2]
+    if not _pay_was_read(bp):
+        for column in ("pay_min", "pay_max", "pay_currency", "pay_period"):
+            del values[column]
     sets = ", ".join(_KEEP_IF_MISSING.get(c, "{c} = %s").format(c=c) for c in values)
     conn.execute(
         f"UPDATE postings SET {sets}, status = 'active', last_seen_at = now(), missed_runs = 0,"
