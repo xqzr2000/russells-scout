@@ -118,12 +118,13 @@ def classify_link(url: str | None) -> LinkInfo:
         return info("gohire", seg[0] if seg else None, seg[-1] if len(seg) > 1 else None)
 
     # Brainhunter: .../seekerViewJobDetailAction.do with jobId and sitecode (any order).
-    # A board is the site code (e.g. pl355 or pl359 for PHSA); the job id is the posting id.
+    # A board is the site code (e.g. pl355 for PHSA); the job id is the posting id.
     if host in ("brainhunter.com", "www.brainhunter.com") and p.path.endswith(
         "/seekerViewJobDetailAction.do"
     ):
-        if query.get("jobid", "").isdigit() and query.get("sitecode"):
-            return info("brainhunter", query["sitecode"].lower(), query["jobid"])
+        site = query.get("sitecode", "").lower()
+        if query.get("jobid", "").isdigit() and re.fullmatch(r"[a-z0-9]{1,20}", site):
+            return info("brainhunter", site, query["jobid"])
 
     # Amazon: www.amazon.jobs/[{locale}/]jobs/{numeric id}[/{slug}]
     if host == "amazon.jobs":

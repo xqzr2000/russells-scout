@@ -115,6 +115,13 @@ from scout.pipeline.links import canonical_url, classify_link, normalize_employe
         ),
         (
             (
+                "https://www.brainhunter.com/frontoffice/seekerViewJobDetailAction.do"
+                "?sitecode=pl355%2Fx&jobId=1"
+            ),
+            "custom", None, None,
+        ),
+        (
+            (
                 "https://www.brainhunter.example/frontoffice/seekerViewJobDetailAction.do"
                 "?sitecode=pl355&jobId=2451952"
             ),

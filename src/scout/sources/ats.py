@@ -60,29 +60,32 @@ page's schema.org JobPosting JSON-LD is read when present, otherwise the HTML fi
 (location, work model, description, created date). A single unusable search item is skipped
 and counted; a page with no usable items, or one that is neither results nor a SearchJobs
 page, is structural. HTTP 429 stops that board for the run.
-Brainhunter is a shared job site; each employer has one or more site codes (`pl355` and `pl359`
-are PHSA's external and internal career sites). Its pages are server-rendered HTML, no API and
-no schema.org JSON-LD. A board is a site code, and only PHSA's site codes are searched:
 
-  search  GET https://www.brainhunter.com/frontoffice/searchSeekerJobAction.do
-              ?sitecode={board}&locationPicker=Y&locationId=5000&keyword={term}
+Brainhunter is a shared job site; each employer has one or more site codes. Its pages are
+server-rendered HTML: no API, no schema.org JSON-LD. A board is a site code. PHSA's public site
+is `pl355`, the only one listed here. `pl359` is PHSA's internal site ("for employees of PHSA
+Agencies, Programs, Services and Divisions"), so its list is never read; like any other site
+code, it only gets job pages for WorkBC postings that link to it.
+
+  list    GET https://www.brainhunter.com/frontoffice/searchSeekerJobAction.do
+              ?sitecode={board}&locationPicker=Y&locationId=5000&keyword=
               &search=Search&order=desc&sortField=post_date&sortedit=&currentPage={page}
 
 `locationId=5000` is the form's "Canada-British Columbia-ALL" option (there is no Canada-wide
-filter); it is searched once per configured term, at most `BRAINHUNTER_MAX_PAGES_PER_TERM`
-pages, following a `gotoPage(n)`/`currentPage=n` pager when the page renders one. Result rows
-carry the posting date, title link, location ("Canada-British Columbia-<City>"), agency and job
-type on external site codes; internal codes (pl359) have fewer/other columns (closing date, job
-id, title, department, work site, city, job type, posting date), and both layouts are read. Job pages are fetched only for postings Scout would keep (or whose WorkBC link it is,
-and whose description is not saved yet), and for WorkBC postings on other site codes (job
-pages only, no search), with a WorkBC posting the capped search missed fetched straight from
-its link. A job page's title, description and fields (Work Site, Salary/Rate, Expiry Date) are
-read from the HTML: the title is the `<h2>` in `div.tableheadertext_job_description`, the
-description is `div.table_spacing_job_description`, and the footer table pairs
-`td.job_header_text_bold` labels with `td.job_header_text` values. There is no workplace field
-on the page, and the description is never used to guess one. A single unusable search row is
-skipped and counted; a page that is neither results nor an empty-results page is structural.
-HTTP 429 stops that board for the run.
+filter). The keyword is left empty: the site matches it loosely ("data scientist" returned 687
+of 790 jobs, 2026-12-19), while an empty one returns every job on a single page (about 300 KB),
+so one request replaces one search per term and Scout matches the titles itself. A
+`gotoPage(n)`/`currentPage=n` pager is followed if one ever appears, at most
+`BRAINHUNTER_MAX_PAGES` pages. A row has the posting date, title link, location ("Canada-British
+Columbia-<City>"), agency and job type.
+
+Job pages are fetched only for postings Scout would keep whose description isn't saved yet, and
+for WorkBC postings that aren't on the list. The title is the `<h2>` in
+`div.tableheadertext_job_description`, the description is `div.table_spacing_job_description`,
+and the footer table pairs `td.job_header_text_bold` labels (Work Site, Salary/Rate, Expiry Date)
+with `td.job_header_text` values. There is no workplace field, and the description is never used
+to guess one. A single unusable row is skipped and counted; a page that is neither results nor
+an empty-results page is structural. HTTP 429 stops the board for the run.
 """
 
 from __future__ import annotations
@@ -149,21 +152,22 @@ AVATURE_MAX_PAGES_PER_TERM = 3
 AVATURE_HOST = re.compile(r"(?:[a-z0-9-]+\.)+[a-z]{2,}")
 AVATURE_ID = re.compile(r"/careers/JobDetail/[^/?#\"]{1,300}/(\d+)")
 # Brainhunter job site: shared by employers, each under one or more site codes. Only PHSA's
-# site codes are searched; every other site code is read from its WorkBC postings' job pages.
+# public site is listed (pl359 is for PHSA employees); every other site code is read from its
+# WorkBC postings' job pages.
 BRAINHUNTER_HOST = "www.brainhunter.com"
-BRAINHUNTER_SITE_CODES = ("pl355", "pl359")  # PHSA: external (pl355) and internal (pl359)
+BRAINHUNTER_SITE_CODES = ("pl355",)
 BRAINHUNTER_SITE = re.compile(r"[a-z0-9]{1,20}")
 BRAINHUNTER_LOCATION_BC = "5000"  # search form's "Canada-British Columbia-ALL"
 BRAINHUNTER = (
     "https://" + BRAINHUNTER_HOST + "/frontoffice/searchSeekerJobAction.do"
-    "?sitecode={board}&locationPicker=Y&locationId={location}&keyword={term}"
+    "?sitecode={board}&locationPicker=Y&locationId={location}&keyword="
     "&search=Search&order=desc&sortField=post_date&sortedit=&currentPage={page}"
 )
 BRAINHUNTER_JOB = (
     "https://" + BRAINHUNTER_HOST + "/frontoffice/seekerViewJobDetailAction.do"
     "?jobId={posting_id}&sitecode={board}"
 )
-BRAINHUNTER_MAX_PAGES_PER_TERM = 3
+BRAINHUNTER_MAX_PAGES = 3
 SUPPORTED = ("ashby", "greenhouse", "lever", "workday", "amazon", "avature", "brainhunter")
 
 Get = Callable[[str], bytes]
@@ -818,12 +822,8 @@ def _brainhunter_pay(
 
 
 def parse_brainhunter_item(row: str, board: str) -> BoardPosting:
-    """One search result row. Raises ValueError when it has no title link or posting id.
-
-    External site codes (e.g. pl355) have 5 cells: posting date, title link, location
-    ("Canada-British Columbia-<City>"), agency, job type. Internal ones (pl359) have 8:
-    closing date, job id, title link, department, work site, job location, job type,
-    posting date.
+    """One row of the list: posting date, title link, location ("Canada-British
+    Columbia-<City>"), agency, job type. Raises ValueError without a title link or job id.
     """
     raw_cells = _BRAINHUNTER_CELL.findall(row)
     cells = [_brainhunter_text(c) for c in raw_cells]
@@ -832,9 +832,7 @@ def parse_brainhunter_item(row: str, board: str) -> BoardPosting:
     link = None
     for raw in raw_cells:
         for m in _BRAINHUNTER_LINK.finditer(raw):
-            if urlparse(html.unescape(m.group(1))).path.endswith(
-                "seekerViewJobDetailAction.do"
-            ):
+            if urlparse(html.unescape(m.group(1))).path.endswith("seekerViewJobDetailAction.do"):
                 link = m
                 break
         if link:
@@ -850,16 +848,8 @@ def parse_brainhunter_item(row: str, board: str) -> BoardPosting:
     posting_id = query.get("jobid", "")
     if not posting_id.isdigit():
         raise ValueError("no posting id")
-    if len(cells) >= 8:
-        location = cells[5] or cells[4] or None
-        published_cell = cells[7]
-        country = "Canada" if location else None
-    else:
-        location = cells[2]
-        published_cell = cells[0]
-        country = _brainhunter_country(location)
+    location = cells[2]
     url = BRAINHUNTER_JOB.format(posting_id=posting_id, board=board)
-    published_at = _avature_iso_date(published_cell) if published_cell else None
     return BoardPosting(
         ats="brainhunter",
         board=board,
@@ -868,9 +858,9 @@ def parse_brainhunter_item(row: str, board: str) -> BoardPosting:
         url=url,
         location=location,
         city=_brainhunter_city(location, ()),
-        country=country,
+        country=_brainhunter_country(location),
         workplace=_brainhunter_workplace(location),
-        published_at=published_at,
+        published_at=_avature_iso_date(cells[0]) if cells[0] else None,
     )
 
 
@@ -1000,7 +990,9 @@ def parse_brainhunter_detail(page: str, bp: BoardPosting, metro: Iterable[str]) 
         bp,
         title=title or bp.title,
         location=location,
-        city=_brainhunter_city(location, metro) or bp.city,
+        # The list names the city; a street address can name another one ("Langley Street,
+        # Victoria"), so it's only read for a posting that isn't on the list.
+        city=bp.city or _brainhunter_city(location, metro),
         country=_brainhunter_country(location) or bp.country,
         workplace=workplace if workplace != "unknown" else bp.workplace,
         description=description or bp.description,
@@ -1018,7 +1010,6 @@ def _fetch_brainhunter(
     terms: Iterable[str],
     metro: Iterable[str],
     keep_ids: set[str],
-    keep_paths: dict[str, str],
     have_details: set[str],
     get: Get,
     sleep,
@@ -1032,57 +1023,39 @@ def _fetch_brainhunter(
     metro = tuple(metro)
     searchable = board in BRAINHUNTER_SITE_CODES
     if searchable and not terms:
-        res.outcome, res.error = "structural", "brainhunter search needs terms"
+        res.outcome, res.error = "structural", "brainhunter list needs terms"
         return res
     seen: dict[str, BoardPosting] = {}
-    if searchable:
-        for term in terms:
-            page_no = 1
-            while True:
-                res.url = BRAINHUNTER.format(
-                    board=board, location=BRAINHUNTER_LOCATION_BC,
-                    term=quote(term, safe=""), page=page_no,
-                )  # fmt: skip
-                raw, error, status = _get_with_retries(res.url, get, sleep)
-                if raw is None:
-                    res.outcome, res.error, res.postings = (
-                        _outcome_for_status(status), error, [],
-                    )  # fmt: skip
-                    res.throttled = status == 429
-                    return res
-                page = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw
-                try:
-                    rows = _brainhunter_rows(page)
-                except ValueError as e:
-                    res.outcome, res.error, res.postings = (
-                        "structural", f"unexpected response: {e}", [],
-                    )  # fmt: skip
-                    return res
-                usable = 0
-                for row in rows:
-                    try:
-                        bp = parse_brainhunter_item(row, board)
-                    except ValueError:
-                        res.skipped += 1
-                        continue
-                    usable += 1
-                    seen.setdefault(bp.posting_id, bp)
-                if rows and not usable:
-                    res.outcome = "structural"
-                    res.error = (
-                        f"unexpected response: all {len(rows)} postings on page are unusable"
-                    )
-                    res.postings = []
-                    return res
-                if (
-                    not rows
-                    or not _brainhunter_has_next(page, page_no)
-                    or page_no >= BRAINHUNTER_MAX_PAGES_PER_TERM
-                ):
-                    break
-                page_no += 1
-                sleep(1.0)
+    for page_no in range(1, BRAINHUNTER_MAX_PAGES + 1) if searchable else ():
+        if page_no > 1:
             sleep(1.0)
+        res.url = BRAINHUNTER.format(board=board, location=BRAINHUNTER_LOCATION_BC, page=page_no)
+        raw, error, status = _get_with_retries(res.url, get, sleep)
+        if raw is None:
+            res.outcome, res.error, res.postings = _outcome_for_status(status), error, []
+            res.throttled = status == 429
+            return res
+        page = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw
+        try:
+            rows = _brainhunter_rows(page)
+        except ValueError as e:
+            res.outcome, res.error = "structural", f"unexpected response: {e}"
+            return res
+        usable = 0
+        for row in rows:
+            try:
+                bp = parse_brainhunter_item(row, board)
+            except ValueError:
+                res.skipped += 1
+                continue
+            usable += 1
+            seen.setdefault(bp.posting_id, bp)
+        if rows and not usable:
+            res.outcome = "structural"
+            res.error = f"unexpected response: all {len(rows)} postings on page are unusable"
+            return res
+        if not rows or not _brainhunter_has_next(page, page_no):
+            break
     # Details only for the postings Scout would keep (and any WorkBC posting on the board),
     # not for those whose description is already saved.
     wanted = [
@@ -1107,13 +1080,9 @@ def _fetch_brainhunter(
             )
         except ValueError:
             res.details_failed += 1
-    # WorkBC postings not in the search results (other site codes are never searched, and
-    # the capped search can miss one): fetch the job page straight from the link's ids.
-    missing = [
-        p
-        for p in keep_ids
-        if p not in seen and p not in have_details
-    ]
+    # WorkBC postings that aren't on the list (other site codes' lists are never read): fetch
+    # the job page straight from the link's ids.
+    missing = [p for p in keep_ids if p not in seen and p not in have_details]
     for posting_id in [] if res.throttled else sorted(missing):
         sleep(1.0)
         url = BRAINHUNTER_JOB.format(posting_id=posting_id, board=board)
@@ -1780,8 +1749,7 @@ def fetch_board(
     if ats == "brainhunter":
         return _fetch_brainhunter(
             board, terms=terms, metro=metro, keep_ids=set(keep_ids),
-            keep_paths=dict(keep_paths or {}), have_details=set(have_details),
-            get=get, sleep=sleep,
+            have_details=set(have_details), get=get, sleep=sleep,
         )  # fmt: skip
     res = BoardResult(ats, board)
     raw = None
