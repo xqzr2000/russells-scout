@@ -1754,11 +1754,12 @@ def fetch_board(
     """Fetch and parse one board. Never raises for HTTP or data problems.
 
     `host` is used by Workday only (it comes from a posting's link or the employer); `terms`,
-    `metro`, `keep_ids`, `keep_paths` and `have_details` are used by Workday, Avature and Brainhunter and
-    come from the search config and saved postings (`keep_paths`: posting id -> the board
-    path of a WorkBC posting's link, `/job/…` for Workday or `/…/careers/JobDetail/…` for
-    Avature; `have_details`: posting ids whose details are already saved, so no detail page
-    for them).
+    `metro`, `keep_ids`, `keep_paths` and `have_details` are used by Workday, Avature and
+    Brainhunter and come from the search config and saved postings (`keep_paths`: posting id
+    -> the board path of a WorkBC posting's link, `/job/…` for Workday or
+    `/…/careers/JobDetail/…` for Avature; `have_details`: posting ids whose details are
+    already saved, so no detail page for them). `brainhunter` uses `keep_ids` not
+    `keep_paths` (the job page URL is built from the site code and job id).
     """
     if ats not in SUPPORTED:
         return BoardResult(ats, board, "structural", error=f"unsupported ATS {ats!r}")
