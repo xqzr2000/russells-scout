@@ -1,4 +1,4 @@
-status: open
+status: done
 branch: agent/0005-brainhunter
 
 # 0005: Brainhunter (PHSA's job site) in enrichment
