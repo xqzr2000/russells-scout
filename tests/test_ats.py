@@ -1052,3 +1052,270 @@ def test_avature_needs_a_host_and_terms():
 )
 def test_avature_job_path_from_a_workbc_link(url, path):
     assert ats.avature_job_path(url, "1001") == path
+
+
+# --- Brainhunter (task 0005) ---------------------------------------------------------
+
+BH_SEARCH = (FIX / "brainhunter_search.html").read_text()
+BH_DETAIL = (FIX / "brainhunter_detail.html").read_text()
+BH_EMPTY = (FIX / "brainhunter_search_empty.html").read_text()
+BH_SITE = "zz999"
+
+
+def bh_list_url(page=1, board=BH_SITE):
+    return ats.BRAINHUNTER.format(board=board, location=ats.BRAINHUNTER_LOCATION_BC, page=page)
+
+
+def bh_job_url(job_id, board=BH_SITE):
+    return ats.BRAINHUNTER_JOB.format(posting_id=job_id, board=board)
+
+
+def bh_fetch(term, responses, monkeypatch, **kw):
+    monkeypatch.setattr(ats, "BRAINHUNTER_SITE_CODES", (BH_SITE,))
+    get = FakeGet(responses)
+    res = ats.fetch_board(
+        "brainhunter", BH_SITE, get=get, sleep=lambda s: None,
+        terms=[term] if term else [], metro=("Vancouver", "Burnaby"), **kw,
+    )  # fmt: skip
+    return res, get
+
+
+def bh_paged():
+    return BH_SEARCH.replace(
+        "</body>",
+        '<a href="javascript:gotoPage(2)">2</a><a href="javascript:gotoPage(3)">3</a></body>',
+    )
+
+
+def test_brainhunter_search_items_and_details(monkeypatch):
+    res, get = bh_fetch(
+        "data scientist",
+        {bh_list_url(): [BH_SEARCH], bh_job_url("9001"): [BH_DETAIL]},
+        monkeypatch,
+    )
+    assert res.outcome == "ok" and res.ats == "brainhunter" and res.board == BH_SITE
+    by_id = {p.posting_id: p for p in res.postings}
+    assert set(by_id) == {"9001", "9002"}
+    ds = by_id["9001"]
+    assert (ds.title, ds.url, ds.posting_id) == (
+        "Senior Data Scientist", bh_job_url("9001"), "9001",
+    )  # fmt: skip
+    assert "Build models with Python and SQL." in ds.description
+    assert "Own the data pipeline & reporting." in ds.description
+    assert (ds.published_at, ds.city, ds.country, ds.workplace) == (
+        "2026-12-12", "Vancouver", "Canada", "unknown",
+    )  # fmt: skip
+    assert (ds.pay_min, ds.pay_max, ds.pay_currency, ds.pay_period) == (
+        90770.0, 130481.0, "CAD", "year",
+    )  # fmt: skip
+    office = by_id["9002"]
+    assert office.city == "Vancouver" and office.description is None
+    # Details were fetched for the kept job only.
+    assert bh_job_url("9001") in get.urls and bh_job_url("9002") not in get.urls
+
+
+def test_brainhunter_follows_a_pager_to_a_fixed_end(monkeypatch):
+    monkeypatch.setattr(ats, "BRAINHUNTER_MAX_PAGES", 3)
+    urls = [bh_list_url(n) for n in (1, 2, 3)]
+    res, get = bh_fetch(
+        "data scientist",
+        {u: [bh_paged()] for u in urls},
+        monkeypatch,
+        have_details={"9001", "9002"},
+    )
+    assert res.outcome == "ok"
+    assert [u for u in get.urls if "searchSeekerJobAction" in u] == urls
+
+
+def test_brainhunter_stops_at_the_cap(monkeypatch):
+    monkeypatch.setattr(ats, "BRAINHUNTER_MAX_PAGES", 2)
+    urls = [bh_list_url(n) for n in (1, 2, 3)]
+    res, get = bh_fetch(
+        "data",
+        {u: [bh_paged()] for u in urls},
+        monkeypatch,
+        have_details={"9001", "9002"},
+    )
+    assert res.outcome == "ok"
+    assert [u for u in get.urls if "searchSeekerJobAction" in u] == urls[:2]
+
+
+def test_brainhunter_no_next_link_ends_pagination(monkeypatch):
+    res, get = bh_fetch(
+        "data scientist",
+        {bh_list_url(): [BH_SEARCH]},
+        monkeypatch,
+        have_details={"9001", "9002"},
+    )
+    assert [u for u in get.urls if "searchSeekerJobAction" in u] == [bh_list_url()]
+    assert res.outcome == "ok"
+
+
+def test_brainhunter_reads_the_whole_list_once_and_matches_every_term_itself(monkeypatch):
+    monkeypatch.setattr(ats, "BRAINHUNTER_SITE_CODES", (BH_SITE,))
+    get = FakeGet(
+        {
+            bh_list_url(): [BH_SEARCH],
+            bh_job_url("9001"): [BH_DETAIL],
+            bh_job_url("9002"): [BH_DETAIL],
+        }
+    )
+    ats.fetch_board(
+        "brainhunter", BH_SITE, get=get, sleep=lambda s: None,
+        terms=["data scientist", "office manager", "nurse"], metro=("Vancouver",),
+    )  # fmt: skip
+    assert get.urls == [bh_list_url(), bh_job_url("9001"), bh_job_url("9002")]
+    assert "locationId=5000" in get.urls[0] and "keyword=&" in get.urls[0]
+
+
+def test_brainhunter_never_lists_phsas_internal_site():
+    """pl359 is for PHSA employees: only job pages for WorkBC postings linking there."""
+    assert ats.BRAINHUNTER_SITE_CODES == ("pl355",)
+    url = bh_job_url("9001", board="pl359")
+    get = FakeGet({url: [BH_DETAIL]})
+    res = ats.fetch_board(
+        "brainhunter", "pl359", get=get, sleep=lambda s: None,
+        terms=["data scientist"], metro=("Vancouver",), keep_ids={"9001"},
+    )  # fmt: skip
+    assert res.outcome == "ok" and get.urls == [url]
+
+
+def test_brainhunter_city_comes_from_the_list_not_a_street_name():
+    listed = ats.BoardPosting(
+        "brainhunter", BH_SITE, "9001", "Data Analyst", bh_job_url("9001"),
+        location="Canada-British Columbia-Victoria", city="Victoria",
+    )  # fmt: skip
+    page = BH_DETAIL.replace("100 Example Street, Vancouver", "100 Vancouver Street, Victoria")
+    assert ats.parse_brainhunter_detail(page, listed, ("Vancouver",)).city == "Victoria"
+
+
+def test_brainhunter_empty_results_page_is_empty(monkeypatch):
+    res, _ = bh_fetch("nothing", {bh_list_url(): [BH_EMPTY]}, monkeypatch)
+    assert res.outcome == "empty" and not res.postings and res.error is None
+
+
+def test_brainhunter_detail_html_page():
+    base = ats.BoardPosting("brainhunter", BH_SITE, "9001", "Old title", bh_job_url("9001"))
+    bp = ats.parse_brainhunter_detail(BH_DETAIL, base, ("Vancouver",))
+    assert bp.title == "Senior Data Scientist"
+    assert "Build models with Python and SQL." in bp.description
+    assert "Own the data pipeline & reporting." in bp.description
+    assert (bp.location, bp.city, bp.country, bp.workplace) == (
+        "100 Example Street, Vancouver BC V1V 1V1", "Vancouver", "Canada", "unknown",
+    )  # fmt: skip
+    assert (bp.pay_min, bp.pay_max, bp.pay_currency, bp.pay_period) == (
+        90770.0, 130481.0, "CAD", "year",
+    )  # fmt: skip
+    assert bp.published_at is None  # the page has a closing date, not a posting date
+
+
+def test_brainhunter_job_page_for_a_workbc_posting_on_another_site_code():
+    url = bh_job_url("9001")
+    get = FakeGet({url: [BH_DETAIL]})
+    res = ats.fetch_board(
+        "brainhunter", BH_SITE, get=get, sleep=lambda s: None,
+        terms=["data scientist"], metro=("Vancouver", "Burnaby"), keep_ids={"9001"},
+    )  # fmt: skip
+    assert res.outcome == "ok" and res.board == BH_SITE
+    assert get.urls == [url]  # not a PHSA site code: job page only, no search
+    bp = res.postings[0]
+    assert (bp.posting_id, bp.title) == ("9001", "Senior Data Scientist")
+    assert bp.description
+
+
+def test_brainhunter_skips_an_unusable_item_and_keeps_the_board(monkeypatch):
+    bad = BH_SEARCH.replace(
+        "seekerViewJobDetailAction.do?sitecode=zz999&amp;jobId=9002&amp;page=search&amp;external=",
+        "seekerViewJobDetailAction.do?sitecode=zz999&amp;page=search",
+    )
+    res, _ = bh_fetch("data", {bh_list_url(): [bad]}, monkeypatch, have_details={"9001"})
+    assert res.outcome == "ok" and res.skipped == 1
+    assert [p.posting_id for p in res.postings] == ["9001"]
+
+
+def test_brainhunter_a_page_with_no_usable_item_is_structural(monkeypatch):
+    bad = BH_SEARCH
+    for job_id in ("9001", "9002"):
+        bad = bad.replace(f"&amp;jobId={job_id}", "")
+    res, _ = bh_fetch("data", {bh_list_url(): [bad]}, monkeypatch)
+    assert res.outcome == "structural" and "all 2" in res.error
+
+
+def test_brainhunter_unexpected_response_is_structural(monkeypatch):
+    res, _ = bh_fetch("data", {bh_list_url(): [b"<html><body>oops</body></html>"]}, monkeypatch)
+    assert res.outcome == "structural" and "not a search page" in res.error
+
+
+@pytest.mark.parametrize(
+    ("error", "outcome"),
+    [
+        (HttpError(401), "restricted"),
+        (HttpError(403), "restricted"),
+        (HttpError(404), "structural"),
+        (HttpError(500), "transient"),
+        (TransportError("timeout"), "transient"),
+    ],
+)
+def test_brainhunter_failures_map_like_other_boards(error, outcome, monkeypatch):
+    res, _ = bh_fetch("data", {bh_list_url(): [error]}, monkeypatch)
+    assert res.outcome == outcome and not res.postings
+
+
+def test_brainhunter_search_429_marks_the_board_throttled(monkeypatch):
+    res, _ = bh_fetch("data", {bh_list_url(): [HttpError(429)]}, monkeypatch)
+    assert res.outcome == "transient" and res.throttled
+
+
+def test_brainhunter_stops_fetching_details_after_a_429(monkeypatch):
+    both = BH_SEARCH.replace(
+        'class="joblisttable_link">Office Manager</a>',
+        'class="joblisttable_link">Data Analyst</a>',
+    )
+    res, get = bh_fetch(
+        "data",
+        {bh_list_url(): [both], bh_job_url("9001"): [HttpError(429)]},
+        monkeypatch,
+    )
+    assert res.outcome == "ok" and res.throttled and res.details_failed == 2
+    assert bh_job_url("9002") not in get.urls
+
+
+def test_brainhunter_fetches_a_workbc_posting_the_search_missed(monkeypatch):
+    res, get = bh_fetch(
+        "data scientist",
+        {bh_list_url(): [BH_SEARCH], bh_job_url("9050"): [BH_DETAIL]},
+        monkeypatch,
+        keep_ids={"9050"},
+        have_details={"9001", "9002"},
+    )
+    bp = next(p for p in res.postings if p.posting_id == "9050")
+    assert bp.url == bh_job_url("9050") and bp.title == "Senior Data Scientist"
+    assert bp.description and bh_job_url("9050") in get.urls
+
+
+def test_brainhunter_skips_detail_pages_already_saved(monkeypatch):
+    res, get = bh_fetch(
+        "data scientist",
+        {bh_list_url(): [BH_SEARCH]},
+        monkeypatch,
+        have_details={"9001", "9002"},
+    )
+    assert res.outcome == "ok"
+    assert bh_job_url("9001") not in get.urls and bh_job_url("9002") not in get.urls
+
+
+def test_brainhunter_non_phsa_board_does_not_search():
+    get = FakeGet({})
+    res = ats.fetch_board(
+        "brainhunter", BH_SITE, get=get, sleep=lambda s: None,
+        terms=["data scientist"], metro=("Vancouver",),
+    )  # fmt: skip
+    assert get.urls == [] and res.outcome == "empty"
+
+
+def test_brainhunter_needs_a_site_code_and_terms(monkeypatch):
+    res = ats.fetch_board("brainhunter", "bad/code", terms=["data"], get=FakeGet({}))
+    assert res.outcome == "structural" and "site code" in res.error
+    monkeypatch.setattr(ats, "BRAINHUNTER_SITE_CODES", (BH_SITE,))
+    res = ats.fetch_board("brainhunter", BH_SITE, terms=[], get=FakeGet({}))
+    assert res.outcome == "structural" and "terms" in res.error

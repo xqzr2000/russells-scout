@@ -6,7 +6,7 @@ Plain code, no LLM. Each posting gets a score and the reasons for it, e.g.
 
 Good signs
   +2 ats_board:<ats>      linked to a known job-board system (Greenhouse, Lever, Ashby,
-                          Workday, SmartRecruiters, …)
+                          Workday, SmartRecruiters, Brainhunter, …)
   +2 job_bank             a Canada Job Bank posting (employers are verified by the federal
                           government)
   +2 employer_domain      linked to a site whose domain carries the employer's name
@@ -34,7 +34,7 @@ from dataclasses import dataclass
 
 KNOWN_ATS = {
     "ashby", "greenhouse", "lever", "workday", "smartrecruiters", "workable", "oracle",
-    "rippling", "comeet", "kula", "gohire",
+    "rippling", "comeet", "kula", "gohire", "brainhunter",
 }  # fmt: skip
 
 _FEE = re.compile(
@@ -66,8 +66,8 @@ _FREE_EMAIL = re.compile(
 _MONEY = re.compile(r"\$\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*([kK])?")
 
 _STOP = {"the", "and", "of", "inc", "group"}
-# Boards named after the company (Oracle and Workday use tenant codes instead).
-_BOARD_IS_COMPANY = KNOWN_ATS - {"oracle", "workday"}
+# Boards named after the company (Oracle and Workday use tenant codes, Brainhunter site codes).
+_BOARD_IS_COMPANY = KNOWN_ATS - {"oracle", "workday", "brainhunter"}
 
 MAX_ANNUAL = 500_000
 MAX_HOURLY = 250

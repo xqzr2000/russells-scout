@@ -1,4 +1,4 @@
-"""Public job-board APIs: Ashby, Greenhouse, Lever, Workday, Amazon, Avature
+"""Public job-board APIs: Ashby, Greenhouse, Lever, Workday, Amazon, Avature, Brainhunter
 (docs/phase1-plan.md §3 step 7).
 
 One GET per board returns every open posting on it; nothing needs a key.
@@ -60,12 +60,39 @@ page's schema.org JobPosting JSON-LD is read when present, otherwise the HTML fi
 (location, work model, description, created date). A single unusable search item is skipped
 and counted; a page with no usable items, or one that is neither results nor a SearchJobs
 page, is structural. HTTP 429 stops that board for the run.
+
+Brainhunter is a shared job site; each employer has one or more site codes. Its pages are
+server-rendered HTML: no API, no schema.org JSON-LD. A board is a site code. PHSA's public site
+is `pl355`, the only one listed here. `pl359` is PHSA's internal site ("for employees of PHSA
+Agencies, Programs, Services and Divisions"), so its list is never read; like any other site
+code, it only gets job pages for WorkBC postings that link to it.
+
+  list    GET https://www.brainhunter.com/frontoffice/searchSeekerJobAction.do
+              ?sitecode={board}&locationPicker=Y&locationId=5000&keyword=
+              &search=Search&order=desc&sortField=post_date&sortedit=&currentPage={page}
+
+`locationId=5000` is the form's "Canada-British Columbia-ALL" option (there is no Canada-wide
+filter). The keyword is left empty: the site matches it loosely ("data scientist" returned 687
+of 790 jobs, 2026-12-19), while an empty one returns every job on a single page (about 300 KB),
+so one request replaces one search per term and Scout matches the titles itself. A
+`gotoPage(n)`/`currentPage=n` pager is followed if one ever appears, at most
+`BRAINHUNTER_MAX_PAGES` pages. A row has the posting date, title link, location ("Canada-British
+Columbia-<City>"), agency and job type.
+
+Job pages are fetched only for postings Scout would keep whose description isn't saved yet, and
+for WorkBC postings that aren't on the list. The title is the `<h2>` in
+`div.tableheadertext_job_description`, the description is `div.table_spacing_job_description`,
+and the footer table pairs `td.job_header_text_bold` labels (Work Site, Salary/Rate, Expiry Date)
+with `td.job_header_text` values. There is no workplace field, and the description is never used
+to guess one. A single unusable row is skipped and counted; a page that is neither results nor
+an empty-results page is structural. HTTP 429 stops the board for the run.
 """
 
 from __future__ import annotations
 
 import html
 import json
+from html.parser import HTMLParser
 import re
 import time
 import urllib.error
@@ -73,7 +100,7 @@ import urllib.request
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from urllib.parse import quote, urljoin, urlparse
+from urllib.parse import parse_qs, quote, urljoin, urlparse
 
 from scout.pipeline import classify
 from scout.sources.workbc import USER_AGENT, HttpError, TransportError, retry_after_seconds
@@ -124,7 +151,24 @@ AVATURE_MAX_PAGES_PER_TERM = 3
 # Only real hostnames are ever contacted (the board comes from a posting's link).
 AVATURE_HOST = re.compile(r"(?:[a-z0-9-]+\.)+[a-z]{2,}")
 AVATURE_ID = re.compile(r"/careers/JobDetail/[^/?#\"]{1,300}/(\d+)")
-SUPPORTED = ("ashby", "greenhouse", "lever", "workday", "amazon", "avature")
+# Brainhunter job site: shared by employers, each under one or more site codes. Only PHSA's
+# public site is listed (pl359 is for PHSA employees); every other site code is read from its
+# WorkBC postings' job pages.
+BRAINHUNTER_HOST = "www.brainhunter.com"
+BRAINHUNTER_SITE_CODES = ("pl355",)
+BRAINHUNTER_SITE = re.compile(r"[a-z0-9]{1,20}")
+BRAINHUNTER_LOCATION_BC = "5000"  # search form's "Canada-British Columbia-ALL"
+BRAINHUNTER = (
+    "https://" + BRAINHUNTER_HOST + "/frontoffice/searchSeekerJobAction.do"
+    "?sitecode={board}&locationPicker=Y&locationId={location}&keyword="
+    "&search=Search&order=desc&sortField=post_date&sortedit=&currentPage={page}"
+)
+BRAINHUNTER_JOB = (
+    "https://" + BRAINHUNTER_HOST + "/frontoffice/seekerViewJobDetailAction.do"
+    "?jobId={posting_id}&sitecode={board}"
+)
+BRAINHUNTER_MAX_PAGES = 3
+SUPPORTED = ("ashby", "greenhouse", "lever", "workday", "amazon", "avature", "brainhunter")
 
 Get = Callable[[str], bytes]
 Post = Callable[[str, bytes], bytes]
@@ -689,6 +733,369 @@ def _fetch_avature(
         base = BoardPosting("avature", host, posting_id, title="", url=url)
         try:
             seen[posting_id] = parse_avature_detail(
+                raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw, base, metro
+            )
+        except ValueError:
+            res.details_failed += 1
+    res.postings = list(seen.values())
+    res.outcome, res.error = ("ok" if res.postings else "empty"), None
+    return res
+
+
+# --------------------------------------------------------------------------- Brainhunter
+
+_BRAINHUNTER_ROW = re.compile(r"<tr\b[^>]*>(.*?)</tr>", re.DOTALL | re.IGNORECASE)
+_BRAINHUNTER_CELL = re.compile(
+    r'<div\b[^>]*class="[^"]*\bjoblisttabletext\b[^"]*"[^>]*>(.*?)</div>',
+    re.DOTALL | re.IGNORECASE,
+)
+_BRAINHUNTER_LINK = re.compile(r'<a\b[^>]*href="([^"]+)"[^>]*>(.*?)</a>', re.DOTALL | re.IGNORECASE)
+_BRAINHUNTER_PAGE_NEXT = re.compile(
+    r"gotoPage\(\s*(\d+)\s*\)|(?:[?&;]|&amp;)currentPage=(\d+)", re.IGNORECASE
+)
+
+
+def _brainhunter_text(fragment: str | None) -> str | None:
+    return " ".join((text_from_html(fragment) or "").split()) or None
+
+
+def _brainhunter_city(location: str | None, metro: Iterable[str]) -> str | None:
+    """City from "Canada-British Columbia-<City>" or a job page's street address."""
+    found = _workday_metro_city(location, metro)
+    if found:
+        return found
+    m = re.match(r"^Canada-[^-]+-(.+)$", (location or "").strip())
+    if m:
+        candidate = " ".join(m.group(1).split())
+        if candidate and candidate.casefold() not in ("all", "remote"):
+            return candidate
+    return _workday_city(location, ())
+
+
+def _brainhunter_country(location: str | None) -> str | None:
+    text = (location or "").casefold()
+    if "canada" in text or re.search(r"(?<![a-z])(?:bc|b\.c\.)(?![a-z])|british columbia", text):
+        return "Canada"
+    return None
+
+
+def _brainhunter_workplace(value: str | None) -> str:
+    """Workplace only from a location or field the site writes, never the description."""
+    loc = (value or "").casefold()
+    if re.search(r"(?<![a-z])remote(?![a-z])|telecommut", loc):
+        return "remote"
+    if re.search(r"(?<![a-z])hybrid(?![a-z])", loc):
+        return "hybrid"
+    if re.search(r"(?<![a-z])(?:on-?site|in-?office)(?![a-z])", loc):
+        return "onsite"
+    return "unknown"
+
+
+def _brainhunter_pay(
+    value: str | None,
+) -> tuple[float | None, float | None, str | None, str | None]:
+    text = " ".join((value or "").split())
+    nums = re.findall(r"\$\s*([\d,]+(?:\.\d+)?)", text)
+    if not nums:
+        nums = re.findall(r"\b(?:CAD|USD|EUR|GBP)\s*([\d,]+(?:\.\d+)?)", text, re.I)
+    amounts = []
+    for n in nums:
+        try:
+            amounts.append(float(n.replace(",", "")))
+        except ValueError:
+            pass
+    if not amounts:
+        return None, None, None, None
+    upper = text.upper()
+    if re.search(r"\bUSD\b", upper):
+        currency = "USD"
+    elif re.search(r"\bEUR\b", upper):
+        currency = "EUR"
+    elif re.search(r"\bGBP\b", upper):
+        currency = "GBP"
+    elif "$" in text or "CAD" in upper:
+        currency = "CAD"  # a Canadian job site; "$" is Canadian dollars
+    else:
+        currency = None
+    lo, hi = (min(amounts), max(amounts)) if len(amounts) > 1 else (amounts[0], None)
+    return lo, hi, currency, _period(text)
+
+
+def parse_brainhunter_item(row: str, board: str) -> BoardPosting:
+    """One row of the list: posting date, title link, location ("Canada-British
+    Columbia-<City>"), agency, job type. Raises ValueError without a title link or job id.
+    """
+    raw_cells = _BRAINHUNTER_CELL.findall(row)
+    cells = [_brainhunter_text(c) for c in raw_cells]
+    if len(cells) < 3:
+        raise ValueError("fewer than 3 cells")
+    link = None
+    for raw in raw_cells:
+        for m in _BRAINHUNTER_LINK.finditer(raw):
+            if urlparse(html.unescape(m.group(1))).path.endswith("seekerViewJobDetailAction.do"):
+                link = m
+                break
+        if link:
+            break
+    if not link:
+        raise ValueError("no title link")
+    href = html.unescape(link.group(1))
+    title = _brainhunter_text(link.group(2))
+    if not title:
+        raise ValueError("no title")
+    parsed = urlparse(href)
+    query = {k.lower(): v[0] for k, v in parse_qs(parsed.query).items() if v}
+    posting_id = query.get("jobid", "")
+    if not posting_id.isdigit():
+        raise ValueError("no posting id")
+    location = cells[2]
+    url = BRAINHUNTER_JOB.format(posting_id=posting_id, board=board)
+    return BoardPosting(
+        ats="brainhunter",
+        board=board,
+        posting_id=posting_id,
+        title=title,
+        url=url,
+        location=location,
+        city=_brainhunter_city(location, ()),
+        country=_brainhunter_country(location),
+        workplace=_brainhunter_workplace(location),
+        published_at=_avature_iso_date(cells[0]) if cells[0] else None,
+    )
+
+
+def _brainhunter_rows(page: str) -> list[str]:
+    """The search result rows; [] for a valid page with no matches.
+
+    Raises ValueError when the page is neither a search-results page nor its empty form.
+    """
+    if not any(t in page for t in ("job_list_table", "searchResult", "Search Results")):
+        raise ValueError("not a search page")
+    return [row for row in _BRAINHUNTER_ROW.findall(page) if "joblisttabletext" in row]
+
+
+def _brainhunter_has_next(page: str, current: int) -> bool:
+    for a, b in _BRAINHUNTER_PAGE_NEXT.findall(page):
+        n = a or b
+        if n.isdigit() and int(n) > current:
+            return True
+    return False
+
+
+class _BrainhunterPageParser(HTMLParser):
+    """Reads the job page: title, description div and the footer label/value table."""
+
+    BLOCK = {"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "table"}
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.title_parts: list[str] = []
+        self.description_parts: list[str] = []
+        self.fields: list[tuple[str, str]] = []
+        self._div_depth = 0
+        self._title_depth: int | None = None
+        self._desc_depth: int | None = None
+        self._td_kind: str | None = None
+        self._td_parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        classes = (dict(attrs).get("class") or "").split()
+        if tag == "div":
+            self._div_depth += 1
+            if "tableheadertext_job_description" in classes and self._title_depth is None:
+                self._title_depth = self._div_depth
+            if "table_spacing_job_description" in classes and self._desc_depth is None:
+                self._desc_depth = self._div_depth
+            if self._desc_depth is not None:
+                self.description_parts.append("\n")
+        elif tag in self.BLOCK and self._desc_depth is not None:
+            self.description_parts.append("\n")
+        if tag == "td":
+            self._finish_td()
+            if "job_header_text_bold" in classes:
+                self._td_kind, self._td_parts = "bold", []
+            elif "job_header_text" in classes:
+                self._td_kind, self._td_parts = "value", []
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "td":
+            self._finish_td()
+        elif tag == "div":
+            if self._desc_depth is not None:
+                self.description_parts.append("\n")
+            if self._title_depth is not None and self._div_depth == self._title_depth:
+                self._title_depth = None
+            if self._desc_depth is not None and self._div_depth == self._desc_depth:
+                self._desc_depth = None
+            if self._div_depth > 0:
+                self._div_depth -= 1
+        elif tag in self.BLOCK and self._desc_depth is not None:
+            self.description_parts.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if self._title_depth is not None:
+            self.title_parts.append(data)
+        if self._desc_depth is not None:
+            self.description_parts.append(data)
+        if self._td_kind is not None:
+            self._td_parts.append(data)
+
+    def _finish_td(self) -> None:
+        if self._td_kind is not None:
+            text = " ".join("".join(self._td_parts).split())
+            if text:
+                self.fields.append((self._td_kind, text))
+        self._td_kind, self._td_parts = None, []
+
+
+def _brainhunter_plain(parts: list[str]) -> str | None:
+    lines = [re.sub(r"[ \t\xa0]+", " ", line).strip() for line in "".join(parts).splitlines()]
+    text = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    return text[:MAX_DESCRIPTION] or None
+
+
+def parse_brainhunter_detail(page: str, bp: BoardPosting, metro: Iterable[str]) -> BoardPosting:
+    """A Brainhunter job page (HTML; schema.org JSON-LD if a site ever has one)."""
+    info = _avature_jsonld(page)
+    if info is not None:
+        return _avature_detail_jsonld(info, bp, metro)
+    parser = _BrainhunterPageParser()
+    parser.feed(page)
+    parser.close()
+    title = " ".join("".join(parser.title_parts).split()) or None
+    description = _brainhunter_plain(parser.description_parts)
+    if not title and not description:
+        raise ValueError("not a job page")
+    fields: dict[str, str] = {}
+    pending: str | None = None
+    for kind, value in parser.fields:
+        if kind == "bold":
+            pending = value.casefold()
+        elif pending is not None:
+            fields[pending] = value
+            pending = None
+    work_site = fields.get("work site")
+    location = work_site or bp.location
+    workplace = _brainhunter_workplace(work_site)
+    if workplace == "unknown":
+        for label, value in fields.items():
+            if any(k in label for k in ("workplace", "work arrangement", "work model", "remote")):
+                workplace = _brainhunter_workplace(value)
+                if workplace != "unknown":
+                    break
+    if workplace == "unknown":
+        workplace = _brainhunter_workplace(bp.location)
+    pay_min, pay_max, pay_currency, pay_period = _brainhunter_pay(fields.get("salary/rate"))
+    return replace(
+        bp,
+        title=title or bp.title,
+        location=location,
+        # The list names the city; a street address can name another one ("Langley Street,
+        # Victoria"), so it's only read for a posting that isn't on the list.
+        city=bp.city or _brainhunter_city(location, metro),
+        country=_brainhunter_country(location) or bp.country,
+        workplace=workplace if workplace != "unknown" else bp.workplace,
+        description=description or bp.description,
+        pay_min=pay_min if pay_min is not None else bp.pay_min,
+        pay_max=pay_max if pay_max is not None else bp.pay_max,
+        pay_currency=pay_currency or bp.pay_currency,
+        pay_period=pay_period or bp.pay_period,
+        published_at=bp.published_at,
+    )
+
+
+def _fetch_brainhunter(
+    board: str,
+    *,
+    terms: Iterable[str],
+    metro: Iterable[str],
+    keep_ids: set[str],
+    have_details: set[str],
+    get: Get,
+    sleep,
+) -> BoardResult:
+    res = BoardResult("brainhunter", board)
+    board = board.casefold()
+    if not BRAINHUNTER_SITE.fullmatch(board):
+        res.outcome, res.error = "structural", f"not a Brainhunter site code: {board!r}"
+        return res
+    terms = tuple(terms)
+    metro = tuple(metro)
+    searchable = board in BRAINHUNTER_SITE_CODES
+    if searchable and not terms:
+        res.outcome, res.error = "structural", "brainhunter list needs terms"
+        return res
+    seen: dict[str, BoardPosting] = {}
+    for page_no in range(1, BRAINHUNTER_MAX_PAGES + 1) if searchable else ():
+        if page_no > 1:
+            sleep(1.0)
+        res.url = BRAINHUNTER.format(board=board, location=BRAINHUNTER_LOCATION_BC, page=page_no)
+        raw, error, status = _get_with_retries(res.url, get, sleep)
+        if raw is None:
+            res.outcome, res.error, res.postings = _outcome_for_status(status), error, []
+            res.throttled = status == 429
+            return res
+        page = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw
+        try:
+            rows = _brainhunter_rows(page)
+        except ValueError as e:
+            res.outcome, res.error = "structural", f"unexpected response: {e}"
+            return res
+        usable = 0
+        for row in rows:
+            try:
+                bp = parse_brainhunter_item(row, board)
+            except ValueError:
+                res.skipped += 1
+                continue
+            usable += 1
+            seen.setdefault(bp.posting_id, bp)
+        if rows and not usable:
+            res.outcome = "structural"
+            res.error = f"unexpected response: all {len(rows)} postings on page are unusable"
+            return res
+        if not rows or not _brainhunter_has_next(page, page_no):
+            break
+    # Details only for the postings Scout would keep (and any WorkBC posting on the board),
+    # not for those whose description is already saved.
+    wanted = [
+        p
+        for p, bp in seen.items()
+        if p not in have_details and (p in keep_ids or _workday_keep(bp, terms, metro))
+    ]
+    for n, posting_id in enumerate(wanted):
+        bp = seen[posting_id]
+        sleep(1.0)
+        raw, _error, status = _get_with_retries(bp.url, get, sleep)
+        if raw is None and status == 429:
+            res.throttled = True
+            res.details_failed += len(wanted) - n
+            break
+        if raw is None:
+            res.details_failed += 1
+            continue
+        try:
+            seen[posting_id] = parse_brainhunter_detail(
+                raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw, bp, metro
+            )
+        except ValueError:
+            res.details_failed += 1
+    # WorkBC postings that aren't on the list (other site codes' lists are never read): fetch
+    # the job page straight from the link's ids.
+    missing = [p for p in keep_ids if p not in seen and p not in have_details]
+    for posting_id in [] if res.throttled else sorted(missing):
+        sleep(1.0)
+        url = BRAINHUNTER_JOB.format(posting_id=posting_id, board=board)
+        raw, _error, status = _get_with_retries(url, get, sleep)
+        if raw is None:
+            res.details_failed += 1
+            if status == 429:
+                res.throttled = True
+                break
+            continue
+        base = BoardPosting("brainhunter", board, posting_id, title="", url=url)
+        try:
+            seen[posting_id] = parse_brainhunter_detail(
                 raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw, base, metro
             )
         except ValueError:
@@ -1316,11 +1723,12 @@ def fetch_board(
     """Fetch and parse one board. Never raises for HTTP or data problems.
 
     `host` is used by Workday only (it comes from a posting's link or the employer); `terms`,
-    `metro`, `keep_ids`, `keep_paths` and `have_details` are used by Workday and Avature and
-    come from the search config and saved postings (`keep_paths`: posting id -> the board
-    path of a WorkBC posting's link, `/job/…` for Workday or `/…/careers/JobDetail/…` for
-    Avature; `have_details`: posting ids whose details are already saved, so no detail page
-    for them).
+    `metro`, `keep_ids`, `keep_paths` and `have_details` are used by Workday, Avature and
+    Brainhunter and come from the search config and saved postings (`keep_paths`: posting id
+    -> the board path of a WorkBC posting's link, `/job/…` for Workday or
+    `/…/careers/JobDetail/…` for Avature; `have_details`: posting ids whose details are
+    already saved, so no detail page for them). `brainhunter` uses `keep_ids` not
+    `keep_paths` (the job page URL is built from the site code and job id).
     """
     if ats not in SUPPORTED:
         return BoardResult(ats, board, "structural", error=f"unsupported ATS {ats!r}")
@@ -1337,6 +1745,11 @@ def fetch_board(
             board, terms=terms, metro=metro, keep_ids=set(keep_ids),
             keep_paths=dict(keep_paths or {}), have_details=set(have_details),
             get=get, sleep=sleep,
+        )  # fmt: skip
+    if ats == "brainhunter":
+        return _fetch_brainhunter(
+            board, terms=terms, metro=metro, keep_ids=set(keep_ids),
+            have_details=set(have_details), get=get, sleep=sleep,
         )  # fmt: skip
     res = BoardResult(ats, board)
     raw = None

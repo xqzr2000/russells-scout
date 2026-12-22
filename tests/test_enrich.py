@@ -375,6 +375,78 @@ def test_enrichment_passes_avature_ids_paths_and_saved_details(conn, monkeypatch
 
 
 @needs_db
+def test_enrichment_passes_brainhunter_ids_and_saved_details(conn, monkeypatch):
+    """A Brainhunter board is the link's site code; its WorkBC ids and saved details pass along."""
+    jobs = WORKBC + [
+        wjob(5, "Data Scientist", "Fabrikam",
+             "https://www.brainhunter.com/frontoffice/seekerViewJobDetailAction.do"
+             "?sitecode=zz999&jobId=9001&page=search&external=")
+    ]  # fmt: skip
+    sweep_save(conn, jobs)
+    calls = []
+
+    def fake_fetch_board(ats_name, board, **kw):
+        calls.append((ats_name, board, kw))
+        return ats.BoardResult(ats_name, board)
+
+    monkeypatch.setattr(ats, "fetch_board", fake_fetch_board)
+    run(conn)
+    bh = [c for c in calls if c[0] == "brainhunter"]
+    assert len(bh) == 1
+    _, board, kw = bh[0]
+    assert board == "zz999"
+    assert kw["keep_ids"] == {"9001"}
+    assert kw["keep_paths"] == {}
+    assert kw["have_details"] == set()
+    assert kw["terms"] == CFG.terms and kw["metro"] == CFG.area.metro
+    conn.execute("UPDATE postings SET description = 'saved' WHERE ats_posting_id = '9001'")
+    calls.clear()
+    run(conn)
+    _, _, kw = [c for c in calls if c[0] == "brainhunter"][0]
+    assert kw["have_details"] == {"9001"}
+
+
+@needs_db
+def test_brainhunter_pay_survives_a_run_that_skips_the_job_page(conn, monkeypatch):
+    """Pay is only on the job page, which later runs don't fetch: the saved pay stays, for the
+    WorkBC posting and for the board-only one (seen in review of task 0005)."""
+    monkeypatch.setattr(ats, "BRAINHUNTER_SITE_CODES", ("zz999",))
+    detail = (FIX / "brainhunter_detail.html").read_bytes()
+    search = ats.BRAINHUNTER.format(board="zz999", location=ats.BRAINHUNTER_LOCATION_BC, page=1)
+    calls = []
+    base = boards(**{
+        search: (FIX / "brainhunter_search.html").read_bytes(),
+        **{ats.BRAINHUNTER_JOB.format(posting_id=i, board="zz999"): detail
+           for i in ("9001", "9050")},
+    })  # fmt: skip
+
+    def get(url):
+        calls.append(url)
+        return base(url)
+
+    sweep_save(conn, WORKBC + [
+        wjob(5, "Data Scientist", "Fabrikam Health",
+             "https://www.brainhunter.com/frontoffice/seekerViewJobDetailAction.do"
+             "?sitecode=zz999&jobId=9050&page=search&external=")
+    ])  # fmt: skip
+    pay = (
+        "SELECT ats_posting_id, found_via, employer_name, pay_min, pay_max, pay_currency,"
+        " pay_period, description IS NOT NULL FROM postings WHERE ats = 'brainhunter' ORDER BY 1"
+    )
+    want = [
+        ("9001", "ats", "Fabrikam Health", 90770, 130481, "CAD", "year", True),
+        ("9050", "workbc", "Fabrikam Health", 90770, 130481, "CAD", "year", True),
+    ]
+    run(conn, get=get)
+    assert conn.execute(pay).fetchall() == want
+    assert sum("seekerViewJobDetailAction" in u for u in calls) == 2
+    calls.clear()
+    run(conn, get=get)
+    assert conn.execute(pay).fetchall() == want
+    assert [u for u in calls if "brainhunter" in u] == [search]  # one request, no job pages
+
+
+@needs_db
 def test_enrichment_leaves_skipped_boards_alone(conn, monkeypatch):
     """A board in search.json's enrich_skip_boards isn't tried and records no failure."""
     jobs = WORKBC + [

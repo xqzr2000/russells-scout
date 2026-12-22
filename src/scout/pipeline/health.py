@@ -7,7 +7,7 @@ employers in Metro Vancouver. A posting is at a health employer when
     punctuation ignored ("Fraser Health", "BC Children's Hospital", or just "health"), or
   - its job link's host is one of `domains` or a subdomain of one, or
   - its job link contains one of `link_contains` (a site code on a job site that many
-    employers share, like Brainhunter's `sitecode=pl359` for PHSA).
+    employers share, like Brainhunter's `sitecode=pl355` for PHSA).
 
 This only sorts postings: whether a job is relevant is still the relevance rules' call, so a
 nurse's posting at Fraser Health stays out of the digest. Plain rules, no tokens; the list

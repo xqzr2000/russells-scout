@@ -88,6 +88,45 @@ from scout.pipeline.links import canonical_url, classify_link, normalize_employe
             "https://www.amazon.jobs/en/jobs/10460889/fabrikam-data-scientist",
             "amazon", "amazon", "10460889",
         ),
+        (
+            (
+                "https://www.brainhunter.com/frontoffice/seekerViewJobDetailAction.do"
+                "?sitecode=pl355&jobId=2451952&page=search&external="
+            ),
+            "brainhunter", "pl355", "2451952",
+        ),
+        (
+            (
+                "https://brainhunter.com/frontoffice/seekerViewJobDetailAction.do"
+                "?jobId=777&sitecode=PL359"
+            ),
+            "brainhunter", "pl359", "777",
+        ),
+        (
+            (
+                "https://www.brainhunter.com/frontoffice/seekerViewJobDetailAction.do"
+                "?jobId=12&sitecode=zz999&page=search"
+            ),
+            "brainhunter", "zz999", "12",
+        ),
+        (
+            "https://www.brainhunter.com/frontoffice/seekerViewJobDetailAction.do?sitecode=pl355",
+            "custom", None, None,
+        ),
+        (
+            (
+                "https://www.brainhunter.com/frontoffice/seekerViewJobDetailAction.do"
+                "?sitecode=pl355%2Fx&jobId=1"
+            ),
+            "custom", None, None,
+        ),
+        (
+            (
+                "https://www.brainhunter.example/frontoffice/seekerViewJobDetailAction.do"
+                "?sitecode=pl355&jobId=2451952"
+            ),
+            "custom", None, None,
+        ),
         ("https://jobs.example.com/job/ACCOUSR028031EXTERNAL/Data-Scientist", "custom", None,
          None),
         (None, "jobbank", None, None),
@@ -133,6 +172,20 @@ def test_avature_canonical_url_and_same_id_across_slugs():
         "careers.fabrikam.example",
         "12345",
     )
+
+
+def test_brainhunter_canonical_url_is_unchanged_and_needs_both_ids():
+    url = (
+        "https://www.brainhunter.com/frontoffice/seekerViewJobDetailAction.do"
+        "?sitecode=pl355&jobId=2451952&page=search&external="
+    )
+    info = classify_link(url)
+    assert info.canonical_url == canonical_url(url)
+    assert info.canonical_url == (
+        "https://www.brainhunter.com/frontoffice/seekerViewJobDetailAction.do?jobId=2451952"
+    )
+    missing_job = url.replace("jobId=2451952&", "")
+    assert classify_link(missing_job).ats == "custom"
 
 
 def test_canonical_url_drops_tracking_keeps_ids():

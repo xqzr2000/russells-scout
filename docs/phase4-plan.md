@@ -175,6 +175,10 @@ switch the digest over and drop the dead explore terms.
     pharmacist titles (clinical informatics specialists) are "no". PHSA's WorkBC links use
     Brainhunter site code `pl355` as well as `pl359`: both are in `config/health.json`, and
     task 0005 finds PHSA's codes from `boards.csv`.
+  - **Task 0005 reviewed (2026-12-22):** `pl355` is PHSA's public site; `pl359` is its internal
+    one, for PHSA employees, so Scout never lists it. The site's keyword search is loose, so
+    Scout reads the full list in one request (about 790 jobs) and matches titles itself.
+    Brainhunter counts as a known job board for trust (+2).
 - Before 4.5, carry-overs from Phase 3 (both done 2026-12-11, `scout-rules-3`):
   - update the rules wording for `repair_sources` (a rules version bump and reinstall): the
     agent repairs only the sources on `session.txt`'s `repair_sources:` line and never probes

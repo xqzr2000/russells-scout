@@ -39,6 +39,15 @@ def test_genuine_board_posting_is_trusted():
     assert value == 3 and reasons == ["+2 ats_board:ashby", "+1 confirmed_on_board"]
 
 
+def test_brainhunter_counts_as_a_job_board_and_its_site_code_is_no_company_name():
+    url = "https://www.brainhunter.com/frontoffice/seekerViewJobDetailAction.do"
+    value, reasons = trust.score(
+        inp(ats="brainhunter", ats_board="zz999", link_host="www.brainhunter.com",
+            jump_url=url + "?jobId=1&sitecode=zz999")
+    )  # fmt: skip
+    assert (value, reasons) == (3, ["+2 ats_board:brainhunter", "+1 confirmed_on_board"])
+
+
 def test_job_bank_posting():
     value, reasons = trust.score(
         inp(ats="jobbank", ats_board=None, jump_url=None, link_host=None, enriched=False,
