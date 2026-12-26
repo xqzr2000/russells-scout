@@ -5,8 +5,8 @@ branch: agent/0005-brainhunter
 
 **Goal:** Scout reads the Provincial Health Services Authority's jobs. PHSA (BC Cancer, BCCDC,
 BC Children's and Women's, BC Emergency Health Services, BC Shared Health Services and its
-other agencies) is one of the largest employers in Metro Vancouver, and Russell wants health
-jobs first (the digest now opens with them). PHSA's public front is `jobs.phsa.ca`; the jobs
+other agencies) is one of the largest employers in Metro Vancouver, and the digest now groups
+health jobs at the top. PHSA's public front is `jobs.phsa.ca`; the jobs
 themselves are on Brainhunter, a job site many employers share, each under one or more site
 codes. **PHSA's site codes aren't certain:** WorkBC links to PHSA jobs were seen with `pl359`
 (2026-12-08) and `pl355` (2026-12-18). Job links look like

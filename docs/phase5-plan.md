@@ -4,24 +4,22 @@ Status: **draft** (2026-12-02). It's built after Phase 4 closes. Long-run harden
 Phase 6. Architecture plan: [architecture-plan.md](architecture-plan.md) §13.
 
 **Goal:** measure what the jobs Scout finds ask for: years of experience, skills and tools, and
-domain (lab, scientific, manufacturing). Russell checks his study roadmap against the result
-([Russell-Study-ML README §2](https://github.com/xqzr2000/Russell-Study-ML#2-turning-scouts-output-into-evidence)).
+domain (lab, scientific, manufacturing). The result feeds Russell's study plan, which is kept
+in private notes.
 **Exit:** the report runs by hand on the box, and `docs/phase5-results.md` holds its aggregate
-tables, **by 2027-03-15**. The roadmap decides a flex slot on 03-29 from it (§6).
+tables, **by 2027-03-15** (§6).
 
 ## 1. Why
 
-The postings keep asking for **5+ years of experience**. Russell has none under a data
-scientist or ML engineer title. His plan is not to fabricate anything. His lab years (instrument
-data → SQL → LIMS, automated analysis) count as related experience, and projects prove the
-modern ML and agent part. Scout's job is to measure the bar instead of guessing it:
+The postings keep asking for **5+ years of experience**. Scout's job is to measure the bar
+instead of guessing it:
 - how many jobs ask for less than 5 years;
 - how many accept a related field or equivalent experience;
 - which skills come up most;
 - whether lab or scientific experience is valued anywhere.
 
 Scout's job stays narrow: it finds jobs and reports on them. Building projects from the result
-happens in the roadmap, not here.
+happens in the study plan, not here.
 
 ## 2. Decisions (2026-12-02)
 
@@ -144,7 +142,7 @@ walkthrough notebook running the rules on made-up postings.
 
 - A model or DeepSeek reading descriptions.
 - A timer: the report is quarterly, by hand.
-- Building projects from the results (the roadmap, in Russell-Study-ML).
+- Building projects from the results (the study plan).
 - The BaseAgent test (ask BaseAgent's data scientist the report's questions and grade it against
   these rules). Parked until after DABStep and Spider, on a synthetic or local copy.
 - Long-run hardening, now Phase 6.
