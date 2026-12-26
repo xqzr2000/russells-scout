@@ -154,8 +154,8 @@ switch the digest over and drop the dead explore terms.
   11-01; to be re-counted from `boards.csv`). Re-counted 2026-12-02: Workable 6, Oracle 9, the
   health authorities 11, or a generic JSON-LD reader for the long tail of employer sites;
   see [phase5-plan.md](phase5-plan.md) §4.
-  **Chosen 2026-12-08: health employers first.** The goal is to *see* health jobs first, not
-  only to cover more of them. Two parts:
+  **Chosen 2026-12-08: the health sector**, the largest uncovered group in the re-count. Two
+  parts:
   - **Claude (2026-12-18):** `config/health.json` (employer phrases, domains, link text such as
     Brainhunter's `sitecode=pl359`) and `pipeline/health.py`. The digest opens with "New at
     health employers": their strong *and* possible new jobs, tagged, and not listed again
