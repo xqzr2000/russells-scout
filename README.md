@@ -148,3 +148,8 @@ itself (`async_webcrawler.py` is the place to start).
 
 Change the pins in `requirements.txt`, then **Dev Containers: Rebuild Container**
 (Codespaces: *Rebuild container* from the command palette).
+
+## About this project
+
+Built with a team of agents, who write most of the code.
+[More about how I work](https://github.com/xqzr2000#who-we-are).
